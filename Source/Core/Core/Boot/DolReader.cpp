@@ -4,6 +4,7 @@
 #include "Core/Boot/DolReader.h"
 
 #include <cstring>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,6 +33,20 @@ DolReader::DolReader(const std::string& filename) : BootExecutableReader(filenam
 }
 
 DolReader::~DolReader() = default;
+
+// Haoke build: how many bytes of a section to read. Apploaders/IOS read the 32-byte aligned size,
+// but the Homebrew Channel reads the exact size, and some homebrew (e.g. built with recent
+// devkitPPC) ends the file right after an unaligned last section. Instead of rejecting such a
+// file (which made the boot fail without any message), read only the bytes that exist.
+static std::optional<u64> GetSectionReadSize(u64 buffer_size, u32 offset, u32 header_size)
+{
+  const u64 aligned_size = Common::AlignUp(static_cast<u64>(header_size), 32);
+  if (offset + aligned_size <= buffer_size)
+    return aligned_size;
+  if (static_cast<u64>(offset) + header_size <= buffer_size)
+    return buffer_size - offset;
+  return std::nullopt;
+}
 
 bool DolReader::Initialize(std::span<const u8> buffer)
 {
@@ -67,17 +82,19 @@ bool DolReader::Initialize(std::span<const u8> buffer)
                    i);
     }
 
-    if (buffer.size() < m_dolheader.m_text_offset[i] + section_size)
+    const std::optional<u64> read_size =
+        GetSectionReadSize(buffer.size(), m_dolheader.m_text_offset[i], m_dolheader.m_text_size[i]);
+    if (!read_size)
       return false;
 
     auto& section = m_sections.emplace_back();
     section.m_address = m_dolheader.m_text_address[i];
     section.m_header_section_size = m_dolheader.m_text_size[i];
-    section.m_data = buffer.subspan(m_dolheader.m_text_offset[i], section_size);
+    section.m_data = buffer.subspan(m_dolheader.m_text_offset[i], *read_size);
 
     const u8* const begin = section.m_data.data();
-    const u8* const end = begin + section_size;
-    for (const u8* ptr = begin; ptr < end; ptr += 4)
+    const u8* const end = begin + section.m_data.size();
+    for (const u8* ptr = begin; ptr + sizeof(u32) <= end; ptr += 4)
     {
       if ((Common::BitCastPtr<u32>(ptr) & HID4_mask) != HID4_pattern)
         continue;
@@ -102,13 +119,15 @@ bool DolReader::Initialize(std::span<const u8> buffer)
                    i);
     }
 
-    if (buffer.size() < section_offset + section_size)
+    const std::optional<u64> read_size =
+        GetSectionReadSize(buffer.size(), section_offset, m_dolheader.m_data_size[i]);
+    if (!read_size)
       return false;
 
     auto& section = m_sections.emplace_back();
     section.m_address = m_dolheader.m_data_address[i];
     section.m_header_section_size = m_dolheader.m_data_size[i];
-    section.m_data = buffer.subspan(section_offset, section_size);
+    section.m_data = buffer.subspan(section_offset, *read_size);
 
     // Check if this dol contains an ancast image
     // The ancast image will always be in the first data section

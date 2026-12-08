@@ -36,6 +36,7 @@
 #include "Core/NetPlayServer.h"
 #include "Core/System.h"
 
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/QtUtils/QueueOnObject.h"
 
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
@@ -159,7 +160,10 @@ void Settings::ApplyStyle()
 {
   const StyleType style_type = GetStyleType();
 
-  const bool use_fusion{style_type == StyleType::FusionLight ||
+  // Haoke Windows Edition: when StyleType is System (default), apply Scheme C 2.5D Console Theme
+  // (Follow System / Light Ceramic / Dark Titanium) on top of Fusion so all widgets are crisp.
+  const bool use_haoke_scheme_c = (style_type == StyleType::System);
+  const bool use_fusion{use_haoke_scheme_c || style_type == StyleType::FusionLight ||
                         style_type == StyleType::FusionDarkGray ||
                         style_type == StyleType::FusionDark};
   static const QString s_initial_style_name{QApplication::style()->name()};
@@ -183,7 +187,13 @@ void Settings::ApplyStyle()
 
   QPalette palette;
 
-  if (style_type == StyleType::FusionLight)
+  if (use_haoke_scheme_c)
+  {
+    const bool dark = HaokeWin::IsEffectiveDarkTheme();
+    palette = HaokeWin::BuildSchemeCPalette(dark);
+    stylesheet_contents = HaokeWin::BuildSchemeCStyleSheet(dark);
+  }
+  else if (style_type == StyleType::FusionLight)
   {
     palette.setColor(QPalette::All, QPalette::Window, QColor(239, 239, 239));
     palette.setColor(QPalette::Disabled, QPalette::Window, QColor(239, 239, 239));
@@ -565,7 +575,8 @@ void Settings::SetDefaultGame(const QString& path)
 
 bool Settings::GetPreferredView() const
 {
-  return GetQSettings().value(QStringLiteral("PreferredView"), true).toBool();
+  // Haoke Edition: default to box-art GridView (false) for the 2.5D console shelf experience.
+  return GetQSettings().value(QStringLiteral("PreferredView"), false).toBool();
 }
 
 void Settings::SetPreferredView(bool list)

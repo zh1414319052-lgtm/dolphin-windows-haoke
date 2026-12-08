@@ -14,6 +14,7 @@
 
 #include "DiscIO/Enums.h"
 
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/QtUtils/ImageConverter.h"
 #include "DolphinQt/Resources.h"
 #include "DolphinQt/Settings.h"
@@ -94,7 +95,8 @@ QVariant GameListModel::data(const QModelIndex& index, int role) const
   case Column::Title:
     if (role == Qt::DisplayRole || role == SORT_ROLE)
     {
-      QString name = QString::fromStdString(game.GetName(m_title_database));
+      QString name = QString::fromStdString(
+          game.GetName(m_title_database, HaokeWin::GetPreferredGameTitleLanguage()));
 
       const int disc_number = game.GetDiscNumber() + 1;
       if (disc_number > 1 || game.IsTwoDiscGame())
@@ -105,6 +107,11 @@ QVariant GameListModel::data(const QModelIndex& index, int role) const
         {
           name.append(tr(" (Disc %1)").arg(disc_number));
         }
+      }
+
+      if (role == Qt::DisplayRole && HaokeWin::IsFavorite(QString::fromStdString(game.GetGameID())))
+      {
+        name.prepend(QStringLiteral("★ "));
       }
 
       // For natural sorting, pad all numbers to the same length.
@@ -285,17 +292,41 @@ bool GameListModel::ShouldDisplayGameListItem(int index) const
 
   if (!m_term.isEmpty())
   {
-    const bool matches_title = QString::fromStdString(game.GetName(m_title_database))
-                                   .contains(m_term, Qt::CaseInsensitive);
-    const bool filename_visible = Config::Get(Config::MAIN_GAMELIST_COLUMN_FILE_NAME);
-    const bool list_view_selected = Settings::Instance().GetPreferredView();
-    const bool matches_filename =
-        filename_visible && list_view_selected &&
-        QString::fromStdString(game.GetFileName()).contains(m_term, Qt::CaseInsensitive);
-    if (!(matches_title || matches_filename))
+    const QString localized_title = QString::fromStdString(
+        game.GetName(m_title_database, HaokeWin::GetPreferredGameTitleLanguage()));
+    const QString default_title = QString::fromStdString(game.GetName(m_title_database));
+    const QString game_id = QString::fromStdString(game.GetGameID());
+    const QString file_name = QString::fromStdString(game.GetFileName());
+    const bool matches = localized_title.contains(m_term, Qt::CaseInsensitive) ||
+                         default_title.contains(m_term, Qt::CaseInsensitive) ||
+                         game_id.contains(m_term, Qt::CaseInsensitive) ||
+                         file_name.contains(m_term, Qt::CaseInsensitive);
+    if (!matches)
     {
       return false;
     }
+  }
+
+  // Haoke quick platform filter (0=All, 1=GameCube, 2=Wii, 3=WiiWare/WAD/DOL)
+  if (m_haoke_platform_filter == 1 && game.GetPlatform() != DiscIO::Platform::GameCubeDisc)
+    return false;
+  if (m_haoke_platform_filter == 2 && game.GetPlatform() != DiscIO::Platform::WiiDisc)
+    return false;
+  if (m_haoke_platform_filter == 3 && game.GetPlatform() != DiscIO::Platform::WiiWAD &&
+      game.GetPlatform() != DiscIO::Platform::ELFOrDOL)
+    return false;
+
+  // Haoke status filter (0=All, 1=Favorites, 2=Recent)
+  if (m_haoke_status_filter == 1)
+  {
+    if (!HaokeWin::IsFavorite(QString::fromStdString(game.GetGameID())))
+      return false;
+  }
+  else if (m_haoke_status_filter == 2)
+  {
+    const QStringList recents = HaokeWin::GetRecentGameIds();
+    if (!recents.contains(QString::fromStdString(game.GetGameID())))
+      return false;
   }
 
   const bool show_platform = [&game] {
@@ -437,6 +468,48 @@ GameListModel::FindSecondDisc(const UICommon::GameFile& game) const
 void GameListModel::SetSearchTerm(const QString& term)
 {
   m_term = term;
+}
+
+void GameListModel::SetHaokePlatformFilter(int filter)
+{
+  m_haoke_platform_filter = filter;
+}
+
+void GameListModel::SetHaokeStatusFilter(int filter)
+{
+  m_haoke_status_filter = filter;
+}
+
+void GameListModel::GetPlatformCounts(int& total, int& gc, int& wii, int& wiiware) const
+{
+  total = static_cast<int>(m_games.size());
+  gc = 0;
+  wii = 0;
+  wiiware = 0;
+  for (const auto& game : m_games)
+  {
+    switch (game->GetPlatform())
+    {
+    case DiscIO::Platform::GameCubeDisc:
+      ++gc;
+      break;
+    case DiscIO::Platform::WiiDisc:
+      ++wii;
+      break;
+    case DiscIO::Platform::WiiWAD:
+    case DiscIO::Platform::ELFOrDOL:
+      ++wiiware;
+      break;
+    default:
+      break;
+    }
+  }
+}
+
+void GameListModel::RefreshVisuals()
+{
+  emit layoutAboutToBeChanged();
+  emit layoutChanged();
 }
 
 void GameListModel::SetScale(float scale)

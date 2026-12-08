@@ -176,6 +176,7 @@ public:
 
   static constexpr const char* BUTTONS_GROUP = _trans("Buttons");
   static constexpr const char* STICK_GROUP = _trans("Stick");
+  static constexpr const char* SHAKE_GROUP = _trans("Shake");
   static constexpr const char* ACCELEROMETER_GROUP = "IMUAccelerometer";
 
   static constexpr const char* C_BUTTON = "C";

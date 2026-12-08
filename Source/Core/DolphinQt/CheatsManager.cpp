@@ -4,6 +4,8 @@
 #include "DolphinQt/CheatsManager.h"
 
 #include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include "Core/CheatSearch.h"
@@ -18,6 +20,8 @@
 #include "DolphinQt/CheatSearchWidget.h"
 #include "DolphinQt/Config/ARCodeWidget.h"
 #include "DolphinQt/Config/GeckoCodeWidget.h"
+#include "DolphinQt/Haoke/HaokeCheatImportDialog.h"
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/QtUtils/PartiallyClosableTabWidget.h"
 #include "DolphinQt/Settings.h"
 
@@ -142,9 +146,28 @@ void CheatsManager::CreateWidgets()
       m_tab_widget->addTab(GetWrappedWidget(m_cheat_search_new), tr("Start New Cheat Search"));
   m_tab_widget->setTabUnclosable(tab_index);
 
+  auto* bottom_row = new QHBoxLayout;
+  auto* import_btn = new QPushButton(
+      HaokeWin::Tr("📜 导入中文金手指（文件 / 剪贴板）...", "📜 Import Chinese Cheats (File / Clipboard)..."),
+      this);
+  import_btn->setProperty("haokeRole", QStringLiteral("primary"));
+  connect(import_btn, &QPushButton::clicked, this, [this] {
+    if (m_game_id.empty())
+      return;
+    HaokeCheatImportDialog dlg(m_game_id, m_revision, QString::fromStdString(m_game_id), this);
+    if (dlg.exec() == QDialog::Accepted && dlg.DidImport())
+    {
+      m_ar_code->ChangeGame(m_game_id, m_revision);
+      m_gecko_code->ChangeGame(m_game_id, m_game_tdb_id, m_revision);
+    }
+  });
+  bottom_row->addWidget(import_btn);
+  bottom_row->addStretch(1);
+  bottom_row->addWidget(m_button_box);
+
   auto* layout = new QVBoxLayout;
   layout->addWidget(m_tab_widget);
-  layout->addWidget(m_button_box);
+  layout->addLayout(bottom_row);
 
   setLayout(layout);
 }

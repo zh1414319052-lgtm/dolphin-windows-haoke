@@ -1,6 +1,44 @@
 // Microsoft Visual C++ generated resource script.
 //
+#include <winver.h>
 #include "resource.h"
-IDI_ICON1               ICON                    "..\\..\\..\\Installer\\Dolphin.ico"
-"dolphin"               ICON                    "..\\..\\..\\Installer\\Dolphin.ico"
 
+IDI_ICON1               ICON                    "..\\..\\..\\Installer\\DolphinHaoke.ico"
+"dolphin"               ICON                    "..\\..\\..\\Installer\\DolphinHaoke.ico"
+
+#if defined(HAOKE_WIN_STAGE_FORMAL) && HAOKE_WIN_STAGE_FORMAL
+#define HAOKE_RC_PRODUCT_VERSION "2609b-Haoke.1"
+#define HAOKE_RC_FILE_DESC "Dolphin Emulator (Haoke Optimized Edition)"
+#else
+#define HAOKE_RC_PRODUCT_VERSION "2609b-Haoke.1-QA"
+#define HAOKE_RC_FILE_DESC "Dolphin Emulator (Haoke QA Edition)"
+#endif
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 2609,0,0,1
+ PRODUCTVERSION 2609,0,0,1
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Haoke Tools"
+            VALUE "FileDescription", HAOKE_RC_FILE_DESC
+            VALUE "FileVersion", HAOKE_RC_PRODUCT_VERSION
+            VALUE "InternalName", "Dolphin"
+            VALUE "LegalCopyright", "Copyright 2003-2026 Dolphin Emulator Project & Haoke Tools Community Build (GPL-2.0-or-later)"
+            VALUE "OriginalFilename", "Dolphin.exe"
+            VALUE "ProductName", "Dolphin Emulator (Haoke Edition)"
+            VALUE "ProductVersion", HAOKE_RC_PRODUCT_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

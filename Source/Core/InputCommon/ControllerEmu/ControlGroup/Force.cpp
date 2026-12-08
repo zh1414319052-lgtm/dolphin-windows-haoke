@@ -156,11 +156,25 @@ Shake::Shake(const std::string& name_, ControlState default_intensity_scale)
 
 Shake::StateData Shake::GetState(bool adjusted) const
 {
-  const float x = controls[0]->GetState();
-  const float y = controls[1]->GetState();
-  const float z = controls[2]->GetState();
+  return GetState(adjusted, {});
+}
 
-  StateData result = {x, y, z};
+Shake::StateData Shake::GetState(bool adjusted, const InputOverrideFunction& override_func) const
+{
+  auto read_axis = [&](size_t index) -> float {
+    ControlState state = controls[index]->GetState();
+    if (override_func)
+    {
+      if (const std::optional<ControlState> state_override =
+              override_func(name, controls[index]->name, state))
+      {
+        state = *state_override;
+      }
+    }
+    return static_cast<float>(state);
+  };
+
+  StateData result = {read_axis(0), read_axis(1), read_axis(2)};
 
   // FYI: Unadjusted values are used in UI.
   if (adjusted)

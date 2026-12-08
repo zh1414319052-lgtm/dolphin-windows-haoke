@@ -86,6 +86,8 @@ set(DISTRIBUTOR "None" CACHE STRING "Name of the distributor.")
 
 set(DOLPHIN_DEFAULT_UPDATE_TRACK "" CACHE STRING "Name of the default update track. If empty, disables auto-update.")
 
+option(HAOKE_WIN_STAGE_FORMAL "Build Haoke Windows Formal Release (isolates user dir & enables production signed update channel)" OFF)
+
 if(UNIX AND NOT APPLE AND NOT ANDROID)
   option(ENABLE_X11 "Enables X11 Support" ON)
 endif()

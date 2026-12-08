@@ -68,12 +68,20 @@ enum ControlID
   CLASSIC_RIGHT_STICK_X = 54,
   CLASSIC_RIGHT_STICK_Y = 55,
 
+  // Haoke build: direct shake overrides routed through WiimoteEmu / Nunchuk EmulateShake().
+  WIIMOTE_SHAKE_X = 56,
+  WIIMOTE_SHAKE_Y = 57,
+  WIIMOTE_SHAKE_Z = 58,
+  NUNCHUK_SHAKE_X = 59,
+  NUNCHUK_SHAKE_Y = 60,
+  NUNCHUK_SHAKE_Z = 61,
+
   NUMBER_OF_CONTROLS,
 
   FIRST_GC_CONTROL = GCPAD_A_BUTTON,
   LAST_GC_CONTROL = GCPAD_C_STICK_Y,
   FIRST_WII_CONTROL = WIIMOTE_A_BUTTON,
-  LAST_WII_CONTROL = CLASSIC_RIGHT_STICK_Y,
+  LAST_WII_CONTROL = NUNCHUK_SHAKE_Z,
 
 };
 void RegisterGameCubeInputOverrider(int controller_index);

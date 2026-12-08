@@ -95,7 +95,8 @@ void Resources::Init()
   }
 
   m_misc.append(GetResourceIcon("nobanner"));
-  m_misc.append(GetResourceIcon("dolphin_logo"));
+  QIcon haoke_logo = GetResourceIcon("haoke_dolphin_logo");
+  m_misc.append(haoke_logo.isNull() ? GetResourceIcon("dolphin_logo") : haoke_logo);
 }
 
 QIcon Resources::GetPlatform(DiscIO::Platform platform)

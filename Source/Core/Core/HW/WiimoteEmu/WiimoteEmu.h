@@ -120,6 +120,7 @@ public:
 
   static constexpr const char* BUTTONS_GROUP = _trans("Buttons");
   static constexpr const char* DPAD_GROUP = _trans("D-Pad");
+  static constexpr const char* SHAKE_GROUP = _trans("Shake");
   static constexpr const char* ACCELEROMETER_GROUP = "IMUAccelerometer";
   static constexpr const char* GYROSCOPE_GROUP = "IMUGyroscope";
   static constexpr const char* IR_GROUP = "IR";

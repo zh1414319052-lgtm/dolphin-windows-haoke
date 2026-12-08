@@ -1,0 +1,20 @@
+{
+  "platform": "Windows",
+  "arch": "x64",
+  "versionName": "2609b-Haoke.1",
+  "versionCode": 2609001,
+  "upstream": "https://github.com/dolphin-emu/dolphin",
+  "upstreamVersion": "2609b",
+  "upstreamCommit": "3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3",
+  "softwareId": "bb2c161d7f24a99c",
+  "applicationId": "org.dolphinemu.dolphinemu.haoke",
+  "publicDownloadPage": "https://www.haoke.org/software/bb2c161d7f24a99c",
+  "installerFile": "海豚模拟器_2609b-Haoke.1_Windows_x64_Setup.exe",
+  "installerBytes": 27905096,
+  "installerSha256": "581f9c12a7f3a05101b2c3b38804fa40cabf303991ec68405141cadb1fa0938c",
+  "innerExeBytes": 22811808,
+  "innerExeSha256": "553a66d2e5cbe318d49e54e077f77bbf162b625c1032a32d1f1aa7898b9b17a9",
+  "authenticodePublisher": "CN=Haoke Tools (Dolphin Emulator Optimized)",
+  "authenticodeCertificateSha256": "e18d24158661fce7b2dab6ec2d5c267e73dd08d3734ad01d8463420ca2a190fb",
+  "license": "GPL-2.0-or-later (aggregate GPL-3.0-compatible) + Noto Sans SC (SIL OFL 1.1)"
+}

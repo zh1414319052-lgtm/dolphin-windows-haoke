@@ -7,6 +7,7 @@
 #include <string>
 
 #include "Common/Matrix.h"
+#include "InputCommon/ControllerEmu/ControlGroup/ControlGroup.h"
 #include "InputCommon/ControllerEmu/StickGate.h"
 
 namespace ControllerEmu
@@ -50,6 +51,7 @@ public:
   explicit Shake(const std::string& name, ControlState default_intensity_scale = 1);
 
   StateData GetState(bool adjusted = true) const;
+  StateData GetState(bool adjusted, const InputOverrideFunction& override_func) const;
 
   ControlState GetDeadzone() const;
 

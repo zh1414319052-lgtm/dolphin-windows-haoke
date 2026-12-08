@@ -60,6 +60,10 @@ public:
   const std::string& GetFilePath() const { return m_file_path; }
   const std::string& GetFileName() const { return m_file_name; }
   const std::string& GetName(const Core::TitleDatabase& title_database) const;
+  // Haoke build: same as above, but looks the title database up in the given language (the
+  // Android app passes Simplified Chinese when its UI language is Chinese).
+  const std::string& GetName(const Core::TitleDatabase& title_database,
+                             DiscIO::Language language) const;
   const std::string& GetName(Variant variant) const;
   const std::string& GetMaker(Variant variant) const;
   const std::string& GetShortName(DiscIO::Language l) const { return Lookup(l, m_short_names); }

@@ -31,6 +31,7 @@
 #include "Core/DolphinAnalytics.h"
 #include "Core/System.h"
 
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/Host.h"
 #include "DolphinQt/MainWindow.h"
 #include "DolphinQt/QtUtils/AnalyticsPrompt.h"
@@ -202,6 +203,11 @@ int main(int argc, char* argv[])
 
   // Hook up translations
   Translation::Initialize();
+
+  // Haoke: apply commercial-free bundled font (Noto Sans SC, SIL OFL 1.1).
+  // Note: do not call QGuiApplication::setApplicationDisplayName(), because Qt appends
+  // " - <DisplayName>" to every top-level window title and duplicates our localized title.
+  HaokeWin::InstallBundledFont();
 
   // Whenever the event loop is about to go to sleep, dispatch the jobs
   // queued in the Core first.

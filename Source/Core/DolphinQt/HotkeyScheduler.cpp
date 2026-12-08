@@ -4,6 +4,7 @@
 #include "DolphinQt/HotkeyScheduler.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <thread>
 
@@ -32,8 +33,9 @@
 
 #ifdef HAS_LIBMGBA
 #include "DolphinQt/GBAWidget.h"
-#include "DolphinQt/QtUtils/QueueOnObject.h"
 #endif
+#include "DolphinQt/Haoke/HaokeWindows.h"
+#include "DolphinQt/QtUtils/QueueOnObject.h"
 #include "DolphinQt/Settings.h"
 
 #include "InputCommon/ControlReference/ControlReference.h"
@@ -144,6 +146,9 @@ void HotkeyScheduler::Run()
 {
   Common::SetCurrentThreadName("HotkeyScheduler");
 
+  bool haoke_wii_shake_held = false;
+  std::chrono::steady_clock::time_point haoke_wii_shake_press_time{};
+
   while (!m_stop_requested.IsSet())
   {
     Common::SleepCurrentThread(5);
@@ -194,6 +199,12 @@ void HotkeyScheduler::Run()
 
       if (Core::IsUninitialized(system))
       {
+        if (haoke_wii_shake_held)
+        {
+          haoke_wii_shake_held = false;
+          HaokeWin::SetWiiShakeActive(false);
+        }
+
         // Only check for Play Recording hotkey when no game is running
         if (IsHotkey(HK_PLAY_RECORDING))
           emit PlayRecording();
@@ -297,6 +308,34 @@ void HotkeyScheduler::Run()
           const bool muted = !Settings::Instance().IsWiiSpeakMuted();
           Settings::Instance().SetWiiSpeakMuted(muted);
           OSD::AddMessage(muted ? "Wii Speak muted" : "Wii Speak unmuted");
+        }
+      }
+
+      // Haoke: global keyboard / gamepad hotkey for native 200Hz Wii & Nunchuk shake.
+      const bool wii_shake_pressed = IsHotkey(HK_HAOKE_WII_SHAKE, true);
+      if (wii_shake_pressed)
+      {
+        if (!haoke_wii_shake_held)
+        {
+          haoke_wii_shake_held = true;
+          haoke_wii_shake_press_time = std::chrono::steady_clock::now();
+          HaokeWin::SetWiiShakeActive(true);
+        }
+      }
+      else if (haoke_wii_shake_held)
+      {
+        haoke_wii_shake_held = false;
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - haoke_wii_shake_press_time)
+                                    .count();
+        if (elapsed_ms >= 320)
+        {
+          HaokeWin::SetWiiShakeActive(false);
+        }
+        else
+        {
+          const int remain_ms = static_cast<int>(320 - elapsed_ms);
+          QueueOnObject(qApp, [remain_ms] { HaokeWin::TriggerWiiShakePulse(remain_ms); });
         }
       }
 

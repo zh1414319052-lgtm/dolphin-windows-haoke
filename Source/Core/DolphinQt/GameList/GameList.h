@@ -37,8 +37,12 @@ public:
 
   void SetListView() { SetPreferredView(true); }
   void SetGridView() { SetPreferredView(false); }
+  bool IsListViewPreferred() const { return m_prefer_list; }
   void SetViewColumn(int col, bool view);
   void SetSearchTerm(const QString& term);
+  void SetHaokePlatformFilter(int filter);
+  void SetHaokeStatusFilter(int filter);
+  void RefreshHaokeVisuals();
 
   void OnColumnVisibilityToggled(const QString& row, bool visible);
   void OnGameListVisibilityChanged();
@@ -54,6 +58,11 @@ public:
 signals:
   void GameSelected();
   void GameCountUpdated(int total_games, int visible_games) const;
+  void PlatformCountsChanged(int total, int gc, int wii, int wiiware) const;
+  void PreferredViewChanged(bool is_list_view);
+  void OpenFileRequested();
+  void OpenSaveStatesRequested(const UICommon::GameFile& game);
+  void OpenCheatImportRequested(const UICommon::GameFile& game);
   void OnStartWithRiivolution(const UICommon::GameFile& game);
   void NetPlayHost(const UICommon::GameFile& game);
   void SelectionChanged(const std::shared_ptr<const UICommon::GameFile>& game_file);
@@ -108,7 +117,9 @@ private:
 
   QListView* m_grid;
   QTableView* m_list;
-  QLabel* m_empty;
+  QWidget* m_empty;
+  QLabel* m_empty_title = nullptr;
+  QLabel* m_empty_desc = nullptr;
   bool m_prefer_list;
 
 protected:

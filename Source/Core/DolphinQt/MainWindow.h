@@ -17,6 +17,7 @@
 
 #include "Core/Boot/Boot.h"
 #include "DolphinQt/FIFO/FIFOPlayerWindow.h"
+#include "DolphinQt/Haoke/HaokeWindows.h"
 
 class QMenu;
 class QStackedWidget;
@@ -33,6 +34,12 @@ class DragEnterEvent;
 class FreeLookWindow;
 class GameCount;
 class GameList;
+class HaokeConsoleBar;
+class HaokeQuickBar;
+namespace HaokeUpdate
+{
+class HaokeUpdateController;
+}
 class GBATASInputWindow;
 class GCTASInputWindow;
 class HotkeyScheduler;
@@ -185,6 +192,23 @@ private:
   void ShowMemcardManager();
   void ShowResourcePackManager();
   void ShowCheatsManager();
+  void ShowHaokeSaveStates(const UICommon::GameFile* explicit_game = nullptr);
+  void ShowHaokeBackup();
+  void ShowHaokeCheatImport(const UICommon::GameFile* explicit_game = nullptr);
+  void OnHaokeQuickSave();
+  void OnHaokeQuickLoad();
+  void OnHaokeFastForwardToggled(bool enabled);
+  void OnHaokeFastForwardSpeedChanged(float speed);
+  void OnHaokeCycleResolution();
+  void OnHaokeApplyWiiPreset(HaokeWin::WiiControlPreset preset, bool reset_kb_mouse);
+  void OnHaokeWiiShakePressed();
+  void OnHaokeWiiShakeReleased();
+  void OnHaokeFpsToggled(bool enabled);
+  void OnHaokeResumeLastGame();
+  void OnHaokeCycleTheme();
+  void OnHaokeCheckUpdates();
+  void UpdateHaokeUpdateLifecycle();
+  void CaptureHaokeStateThumbnail(int slot);
   void ShowRiivolutionBootWidget(const UICommon::GameFile& game);
 
 #ifdef USE_RETRO_ACHIEVEMENTS
@@ -229,6 +253,7 @@ private:
   void OnStopComplete();
   void dragEnterEvent(QDragEnterEvent* event) override;
   void dropEvent(QDropEvent* event) override;
+  void changeEvent(QEvent* event) override;
   QSize sizeHint() const override;
 
   Core::System& m_system;
@@ -239,7 +264,13 @@ private:
 
   QStackedWidget* m_stack;
   ToolBar* m_tool_bar;
+  HaokeQuickBar* m_haoke_quick_bar = nullptr;
+  HaokeConsoleBar* m_haoke_console_bar = nullptr;
+  HaokeUpdate::HaokeUpdateController* m_haoke_update_controller = nullptr;
   MenuBar* m_menu_bar;
+  bool m_haoke_ff_enabled = false;
+  QString m_haoke_active_game_path;
+  QString m_haoke_active_game_title;
   SearchBar* m_search_bar;
   GameList* m_game_list;
   GameCount* m_game_count;

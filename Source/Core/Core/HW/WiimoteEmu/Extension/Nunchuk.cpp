@@ -44,7 +44,7 @@ Nunchuk::Nunchuk() : Extension1stParty(_trans("Nunchuk"))
   // Shake
   // Inverse the default intensity so shake is opposite that of wiimote.
   // This is needed by Donkey Kong Country Returns for proper shake action detection.
-  groups.emplace_back(m_shake = new ControllerEmu::Shake(_trans("Shake"), -1));
+  groups.emplace_back(m_shake = new ControllerEmu::Shake(SHAKE_GROUP, -1));
 
   // tilt
   groups.emplace_back(m_tilt = new ControllerEmu::Tilt(_trans("Tilt")));
@@ -77,7 +77,7 @@ void Nunchuk::BuildDesiredExtensionState(DesiredExtensionState* target_state)
   // Acceleration data:
   EmulateSwing(&m_swing_state, m_swing, 1.f / ::Wiimote::UPDATE_FREQ);
   EmulateTilt(&m_tilt_state, m_tilt, 1.f / ::Wiimote::UPDATE_FREQ);
-  EmulateShake(&m_shake_state, m_shake, 1.f / ::Wiimote::UPDATE_FREQ);
+  EmulateShake(&m_shake_state, m_shake, 1.f / ::Wiimote::UPDATE_FREQ, m_input_override_function);
 
   const auto transformation =
       GetRotationalMatrix(-m_tilt_state.angle) * GetRotationalMatrix(-m_swing_state.angle);

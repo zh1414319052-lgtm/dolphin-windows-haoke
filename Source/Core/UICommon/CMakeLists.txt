@@ -64,3 +64,7 @@ if(MSVC)
   # Add precompiled header
   target_link_libraries(uicommon PRIVATE use_pch)
 endif()
+
+if(HAOKE_WIN_STAGE_FORMAL)
+  target_compile_definitions(uicommon PRIVATE HAOKE_WIN_STAGE_FORMAL=1)
+endif()

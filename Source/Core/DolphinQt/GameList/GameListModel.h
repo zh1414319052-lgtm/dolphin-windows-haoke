@@ -41,6 +41,10 @@ public:
   std::string GetNetPlayName(const UICommon::GameFile& game) const;
   bool ShouldDisplayGameListItem(int index) const;
   void SetSearchTerm(const QString& term);
+  void SetHaokePlatformFilter(int filter);
+  void SetHaokeStatusFilter(int filter);
+  void GetPlatformCounts(int& total, int& gc, int& wii, int& wiiware) const;
+  void RefreshVisuals();
 
   // Using a custom sort role as it sometimes differs slightly from the default Qt::DisplayRole.
   static constexpr int SORT_ROLE = Qt::UserRole;
@@ -100,5 +104,7 @@ private:
   Core::TitleDatabase m_title_database;
   TimePlayed m_timer;
   QString m_term;
+  int m_haoke_platform_filter = 0;  // 0=All, 1=GameCube, 2=Wii, 3=WiiWare
+  int m_haoke_status_filter = 0;    // 0=All, 1=Favorites, 2=Recent
   float m_scale = 1.0;
 };

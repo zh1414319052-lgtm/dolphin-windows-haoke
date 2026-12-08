@@ -491,12 +491,18 @@ void GameFile::CustomBannerCommit()
 
 const std::string& GameFile::GetName(const Core::TitleDatabase& title_database) const
 {
+  return GetName(title_database, GetConfigLanguage());
+}
+
+const std::string& GameFile::GetName(const Core::TitleDatabase& title_database,
+                                     DiscIO::Language language) const
+{
   if (!m_custom_name.empty())
     return m_custom_name;
   if (IsModDescriptor())
     return GetName(Variant::LongAndPossiblyCustom);
 
-  const std::string& database_name = title_database.GetTitleName(m_gametdb_id, GetConfigLanguage());
+  const std::string& database_name = title_database.GetTitleName(m_gametdb_id, language);
   return database_name.empty() ? GetName(Variant::LongAndPossiblyCustom) : database_name;
 }
 

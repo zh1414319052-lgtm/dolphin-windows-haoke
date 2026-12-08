@@ -13,8 +13,11 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QMimeData>
+#include <QScreen>
 #include <QStackedWidget>
+#include <QStatusBar>
 #include <QStyleHints>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -46,10 +49,12 @@
 #include "Core/BootManager.h"
 #include "Core/CommonTitles.h"
 #include "Core/Config/AchievementSettings.h"
+#include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/Config/NetplaySettings.h"
 #include "Core/Config/UISettings.h"
 #include "Core/Config/WiimoteSettings.h"
+#include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/FreeLookManager.h"
 #include "Core/HW/DVD/DVDInterface.h"
@@ -98,6 +103,13 @@
 #include "DolphinQt/GCMemcardManager.h"
 #include "DolphinQt/GameCount.h"
 #include "DolphinQt/GameList/GameList.h"
+#include "DolphinQt/Haoke/HaokeBackupDialog.h"
+#include "DolphinQt/Haoke/HaokeCheatImportDialog.h"
+#include "DolphinQt/Haoke/HaokeConsoleBar.h"
+#include "DolphinQt/Haoke/HaokeQuickBar.h"
+#include "DolphinQt/Haoke/HaokeSaveStatesDialog.h"
+#include "DolphinQt/Haoke/HaokeUpdateController.h"
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/Host.h"
 #include "DolphinQt/HotkeyScheduler.h"
 #include "DolphinQt/InfinityBase/InfinityBaseWindow.h"
@@ -134,6 +146,7 @@
 #include "UICommon/UICommon.h"
 
 #include "VideoCommon/NetPlayChatUI.h"
+#include "VideoCommon/OnScreenDisplay.h"
 
 #ifdef HAVE_XRANDR
 #include "UICommon/X11Utils.h"
@@ -217,7 +230,7 @@ MainWindow::MainWindow(Core::System& system, std::unique_ptr<BootParameters> boo
                        const std::string& movie_path)
     : QMainWindow(nullptr), m_system(system)
 {
-  setWindowTitle(QString::fromStdString(Common::GetScmRevStr()));
+  setWindowTitle(HaokeWin::GetMainWindowTitle());
   setWindowIcon(Resources::GetAppIcon());
   setUnifiedTitleAndToolBarOnMac(true);
   setAcceptDrops(true);
@@ -234,7 +247,11 @@ MainWindow::MainWindow(Core::System& system, std::unique_ptr<BootParameters> boo
 
   QSettings& settings = Settings::GetQSettings();
   restoreState(settings.value(QStringLiteral("mainwindow/state")).toByteArray());
-  restoreGeometry(settings.value(QStringLiteral("mainwindow/geometry")).toByteArray());
+  const QByteArray saved_geometry = settings.value(QStringLiteral("mainwindow/geometry")).toByteArray();
+  if (saved_geometry.isEmpty())
+    resize(1180, 720);
+  else
+    restoreGeometry(saved_geometry);
   if (!Settings::Instance().IsBatchModeEnabled())
   {
     show();
@@ -242,6 +259,9 @@ MainWindow::MainWindow(Core::System& system, std::unique_ptr<BootParameters> boo
 
   InitControllers();
   ConnectHotkeys();
+  if (m_haoke_quick_bar)
+    m_haoke_quick_bar->SyncVisualState();
+  QTimer::singleShot(1500, this, &MainWindow::UpdateHaokeUpdateLifecycle);
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
@@ -416,13 +436,36 @@ void MainWindow::ShutdownControllers()
 void MainWindow::InitCoreCallbacks()
 {
   connect(&Settings::Instance(), &Settings::EmulationStateChanged, this, [this](Core::State state) {
-    if (state == Core::State::Uninitialized)
-      OnStopComplete();
-
-    if (state == Core::State::Running && m_fullscreen_requested)
+    if (m_haoke_quick_bar)
+      m_haoke_quick_bar->UpdateEmulationState(state);
+    UpdateHaokeUpdateLifecycle();
+    if (state == Core::State::Running)
     {
-      FullScreen();
-      m_fullscreen_requested = false;
+      HaokeWin::EnsureWiiShakeOverrideInstalled();
+      const QString gid = QString::fromStdString(SConfig::GetInstance().GetGameID());
+      if (!gid.isEmpty())
+      {
+        HaokeWin::RecordRecentGame(gid, m_haoke_active_game_path, m_haoke_active_game_title);
+        if (m_haoke_console_bar)
+          m_haoke_console_bar->UpdateResumeState();
+      }
+      if (m_fullscreen_requested)
+      {
+        FullScreen();
+        m_fullscreen_requested = false;
+      }
+    }
+    else if (state == Core::State::Uninitialized)
+    {
+      if (m_haoke_ff_enabled)
+      {
+        m_haoke_ff_enabled = false;
+        Config::SetCurrent(Config::MAIN_EMULATION_SPEED, 1.0f);
+      }
+      HaokeWin::SetWiiShakeActive(false);
+      OnStopComplete();
+      if (m_haoke_console_bar)
+        m_haoke_console_bar->UpdateResumeState();
     }
   });
   installEventFilter(this);
@@ -450,6 +493,9 @@ void MainWindow::CreateComponents()
 {
   m_menu_bar = new MenuBar(this);
   m_tool_bar = new ToolBar(this);
+  m_haoke_quick_bar = new HaokeQuickBar(this);
+  m_haoke_console_bar = new HaokeConsoleBar(this);
+  m_haoke_update_controller = new HaokeUpdate::HaokeUpdateController(this, this);
   m_search_bar = new SearchBar(this);
   m_game_count = new GameCount(this);
   m_game_list = new GameList(this);
@@ -560,6 +606,10 @@ void MainWindow::ConnectMenuBar()
   connect(m_menu_bar, &MenuBar::ShowResourcePackManager, this,
           &MainWindow::ShowResourcePackManager);
   connect(m_menu_bar, &MenuBar::ShowCheatsManager, this, &MainWindow::ShowCheatsManager);
+  connect(m_menu_bar, &MenuBar::ShowHaokeSaveStates, this, [this] { ShowHaokeSaveStates(); });
+  connect(m_menu_bar, &MenuBar::ShowHaokeBackup, this, &MainWindow::ShowHaokeBackup);
+  connect(m_menu_bar, &MenuBar::ShowHaokeCheatImport, this, [this] { ShowHaokeCheatImport(); });
+  connect(m_menu_bar, &MenuBar::ApplyHaokeWiiPreset, this, &MainWindow::OnHaokeApplyWiiPreset);
   connect(m_menu_bar, &MenuBar::BootGameCubeIPL, this, &MainWindow::OnBootGameCubeIPL);
   connect(m_menu_bar, &MenuBar::ImportNANDBackup, this, &MainWindow::OnImportNANDBackup);
   connect(m_menu_bar, &MenuBar::PerformOnlineUpdate, this, &MainWindow::PerformOnlineUpdate);
@@ -600,6 +650,7 @@ void MainWindow::ConnectMenuBar()
           &GameList::OnGameListVisibilityChanged);
 
   connect(m_menu_bar, &MenuBar::ShowAboutDialog, this, &MainWindow::ShowAboutDialog);
+  connect(m_menu_bar, &MenuBar::CheckHaokeUpdates, this, &MainWindow::OnHaokeCheckUpdates);
 
   connect(m_game_list, &GameList::SelectionChanged, m_menu_bar, &MenuBar::SelectionChanged);
   connect(this, &MainWindow::ReadOnlyModeChanged, m_menu_bar, &MenuBar::ReadOnlyModeChanged);
@@ -685,6 +736,34 @@ void MainWindow::ConnectHotkeys()
 void MainWindow::ConnectToolBar()
 {
   addToolBar(m_tool_bar);
+  addToolBarBreak(Qt::TopToolBarArea);
+  addToolBar(m_haoke_quick_bar);
+
+  connect(m_haoke_quick_bar, &HaokeQuickBar::SaveStatesWallClicked, this,
+          [this] { ShowHaokeSaveStates(); });
+  connect(m_haoke_quick_bar, &HaokeQuickBar::QuickSaveClicked, this, &MainWindow::OnHaokeQuickSave);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::QuickLoadClicked, this, &MainWindow::OnHaokeQuickLoad);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::FastForwardToggled, this,
+          &MainWindow::OnHaokeFastForwardToggled);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::FastForwardSpeedChanged, this,
+          &MainWindow::OnHaokeFastForwardSpeedChanged);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::ResolutionCycleClicked, this,
+          &MainWindow::OnHaokeCycleResolution);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::WiiPresetSelected, this,
+          &MainWindow::OnHaokeApplyWiiPreset);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::ConfigureControllersClicked, this,
+          &MainWindow::ShowControllersWindow);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::ConfigureHotkeysClicked, this,
+          &MainWindow::ShowHotkeyDialog);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::WiiShakePressed, this,
+          &MainWindow::OnHaokeWiiShakePressed);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::WiiShakeReleased, this,
+          &MainWindow::OnHaokeWiiShakeReleased);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::FpsToggleClicked, this, &MainWindow::OnHaokeFpsToggled);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::BackupRestoreClicked, this,
+          &MainWindow::ShowHaokeBackup);
+  connect(m_haoke_quick_bar, &HaokeQuickBar::CheatImportClicked, this,
+          [this] { ShowHaokeCheatImport(); });
 
   connect(m_tool_bar, &ToolBar::OpenPressed, this, &MainWindow::Open);
   connect(m_tool_bar, &ToolBar::RefreshPressed, this, &MainWindow::RefreshGameList);
@@ -739,11 +818,43 @@ void MainWindow::ConnectStack()
   auto* layout = new QVBoxLayout;
   widget->setLayout(layout);
 
+  layout->addWidget(m_haoke_console_bar);
   layout->addWidget(m_game_list);
   layout->addWidget(m_search_bar);
   layout->addWidget(m_game_count);
   layout->setSpacing(0);
   layout->setContentsMargins(0, 0, 0, 0);
+
+  connect(m_haoke_console_bar, &HaokeConsoleBar::PlatformFilterChanged, this,
+          [this](HaokeConsoleBar::PlatformFilter f) {
+            m_game_list->SetHaokePlatformFilter(static_cast<int>(f));
+          });
+  connect(m_haoke_console_bar, &HaokeConsoleBar::StatusFilterChanged, this,
+          [this](HaokeConsoleBar::StatusFilter f) {
+            m_game_list->SetHaokeStatusFilter(static_cast<int>(f));
+          });
+  connect(m_haoke_console_bar, &HaokeConsoleBar::SearchTextChanged, m_game_list,
+          &GameList::SetSearchTerm);
+  connect(m_haoke_console_bar, &HaokeConsoleBar::ResumeLastGameClicked, this,
+          &MainWindow::OnHaokeResumeLastGame);
+  connect(m_haoke_console_bar, &HaokeConsoleBar::ToggleViewModeClicked, this, [this] {
+    if (m_game_list->IsListViewPreferred())
+      m_game_list->SetGridView();
+    else
+      m_game_list->SetListView();
+  });
+  connect(m_haoke_console_bar, &HaokeConsoleBar::CycleThemeClicked, this,
+          &MainWindow::OnHaokeCycleTheme);
+  connect(m_game_list, &GameList::PlatformCountsChanged, m_haoke_console_bar,
+          &HaokeConsoleBar::UpdatePlatformCounts);
+  connect(m_game_list, &GameList::PreferredViewChanged, m_haoke_console_bar,
+          &HaokeConsoleBar::UpdateViewButton);
+  connect(m_game_list, &GameList::OpenFileRequested, this, &MainWindow::Open);
+  connect(m_game_list, &GameList::OpenSaveStatesRequested, this,
+          [this](const UICommon::GameFile& g) { ShowHaokeSaveStates(&g); });
+  connect(m_game_list, &GameList::OpenCheatImportRequested, this,
+          [this](const UICommon::GameFile& g) { ShowHaokeCheatImport(&g); });
+  m_haoke_console_bar->UpdateViewButton(m_game_list->IsListViewPreferred());
 
   connect(m_search_bar, &SearchBar::Search, m_game_list, &GameList::SetSearchTerm);
   connect(m_game_list, &GameList::GameCountUpdated, m_game_count, &GameCount::OnGameCountUpdated);
@@ -1046,6 +1157,20 @@ bool MainWindow::RequestStop()
   }
 
   OnStopRecording();
+  // Haoke: auto-save progress to quick slot 10 before shutting down emulation (if enabled & allowed).
+  if (!m_stop_requested && HaokeWin::IsAutoSaveOnExitEnabled() &&
+      Config::Get(Config::MAIN_ENABLE_SAVESTATES) &&
+      !AchievementManager::GetInstance().IsHardcoreModeActive() &&
+      !NetPlay::IsNetPlayRunning())
+  {
+    const Core::State st = Core::GetState(m_system);
+    if (st == Core::State::Running || st == Core::State::Paused)
+    {
+      CaptureHaokeStateThumbnail(10);
+      State::Save(m_system, 10);
+      (void)State::GetUnixTimeOfSlot(10);
+    }
+  }
   // TODO: Add Debugger shutdown
 
   if (!m_stop_requested && UICommon::TriggerSTMPowerEvent())
@@ -1145,6 +1270,13 @@ void MainWindow::StartGame(const QString& path, ScanForSecondDisc scan,
 void MainWindow::StartGame(const std::string& path, ScanForSecondDisc scan,
                            std::unique_ptr<BootSessionData> boot_session_data)
 {
+  m_haoke_active_game_path = QString::fromStdString(path);
+  m_haoke_active_game_title = QFileInfo(m_haoke_active_game_path).completeBaseName();
+  if (auto found = m_game_list->FindGame(path))
+  {
+    m_haoke_active_game_title = QString::fromStdString(
+        found->GetName(Core::TitleDatabase{}, HaokeWin::GetPreferredGameTitleLanguage()));
+  }
   if (scan == ScanForSecondDisc::Yes)
   {
     std::shared_ptr<const UICommon::GameFile> game = m_game_list->FindGame(path);
@@ -1301,7 +1433,7 @@ void MainWindow::HideRenderWidget(bool reinit, bool is_exit)
     m_rendering_to_main = false;
     m_stack->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     disconnect(Host::GetInstance(), &Host::RequestTitle, this, &MainWindow::setWindowTitle);
-    setWindowTitle(QString::fromStdString(Common::GetScmRevStr()));
+    setWindowTitle(HaokeWin::GetMainWindowTitle());
   }
 
   // The following code works around a driver bug that would lead to Dolphin crashing when changing
@@ -1378,6 +1510,11 @@ void MainWindow::ShowSettingsWindow()
 #endif
     m_settings_window = new SettingsWindow(this);
     InstallHotkeyFilter(m_settings_window);
+    connect(m_settings_window, &QDialog::finished, this, [this] {
+      HaokeWin::EnsureWiiShakeOverrideInstalled(true);
+      if (m_haoke_quick_bar)
+        m_haoke_quick_bar->SyncVisualState();
+    });
   }
 
   m_settings_window->show();
@@ -1406,6 +1543,10 @@ void MainWindow::ShowOSDWindow()
 void MainWindow::ShowAboutDialog()
 {
   AboutDialog about{this};
+  connect(&about, &AboutDialog::CheckHaokeUpdatesRequested, this, [this, &about] {
+    if (m_haoke_update_controller)
+      m_haoke_update_controller->CheckManually(&about);
+  });
   about.exec();
 }
 
@@ -1415,6 +1556,10 @@ void MainWindow::ShowHotkeyDialog()
   {
     m_hotkey_window = new MappingWindow(this, MappingWindow::Type::MAPPING_HOTKEYS, 0);
     InstallHotkeyFilter(m_hotkey_window);
+    connect(m_hotkey_window, &QDialog::finished, this, [this] {
+      if (m_haoke_quick_bar)
+        m_haoke_quick_bar->SyncVisualState();
+    });
   }
 
   m_hotkey_window->show();
@@ -1551,6 +1696,7 @@ void MainWindow::StateLoadLastSavedAt(int slot)
 
 void MainWindow::StateSaveSlotAt(int slot)
 {
+  CaptureHaokeStateThumbnail(slot);
   State::Save(m_system, slot);
 }
 
@@ -2167,4 +2313,338 @@ void MainWindow::ShowRiivolutionBootWidget(const UICommon::GameFile& game)
 
   AddRiivolutionPatches(boot_params.get(), std::move(w.GetPatches()));
   StartGame(std::move(boot_params));
+}
+
+void MainWindow::CaptureHaokeStateThumbnail(int slot)
+{
+  const QString game_id = QString::fromStdString(SConfig::GetInstance().GetGameID());
+  if (game_id.isEmpty() || !m_render_widget)
+    return;
+  const QString thumb_path = HaokeWin::GetSaveStateThumbPath(game_id, slot);
+  if (thumb_path.isEmpty())
+    return;
+
+  QPixmap shot;
+  if (QScreen* screen = m_render_widget->screen())
+    shot = screen->grabWindow(m_render_widget->winId());
+  if (shot.isNull())
+    shot = m_render_widget->grab();
+  if (!shot.isNull())
+  {
+    shot.scaled(QSize(320, 180), Qt::KeepAspectRatio, Qt::SmoothTransformation)
+        .save(thumb_path, "PNG");
+  }
+}
+
+void MainWindow::ShowHaokeSaveStates(const UICommon::GameFile* explicit_game)
+{
+  const bool running = !Core::IsUninitialized(m_system);
+  QString game_id;
+  QString game_title;
+  QString game_path;
+
+  if (explicit_game != nullptr)
+  {
+    game_id = QString::fromStdString(explicit_game->GetGameID());
+    game_title = QString::fromStdString(
+        explicit_game->GetName(Core::TitleDatabase{}, HaokeWin::GetPreferredGameTitleLanguage()));
+    game_path = QString::fromStdString(explicit_game->GetFilePath());
+  }
+  else if (running)
+  {
+    game_id = QString::fromStdString(SConfig::GetInstance().GetGameID());
+    game_title = m_haoke_active_game_title.isEmpty() ? game_id : m_haoke_active_game_title;
+    game_path = m_haoke_active_game_path;
+  }
+  else if (auto selected = m_game_list->GetSelectedGame())
+  {
+    game_id = QString::fromStdString(selected->GetGameID());
+    game_title = QString::fromStdString(
+        selected->GetName(Core::TitleDatabase{}, HaokeWin::GetPreferredGameTitleLanguage()));
+    game_path = QString::fromStdString(selected->GetFilePath());
+  }
+  else if (!HaokeWin::GetLastPlayedGameId().isEmpty())
+  {
+    game_id = HaokeWin::GetLastPlayedGameId();
+    game_title = HaokeWin::GetLastPlayedGameTitle();
+    game_path = HaokeWin::GetLastPlayedGamePath();
+  }
+
+  if (game_id.isEmpty())
+  {
+    ModalMessageBox::information(
+        this, HaokeWin::Tr("请先选择或启动游戏", "Select or Launch a Game"),
+        HaokeWin::Tr("请先在游戏库中选中一款游戏，或启动游戏后再打开 6 槽可视化存档墙。",
+                     "Please select a game from the library or start a game to open the 6-slot visual save states wall."));
+    return;
+  }
+
+  const bool same_running_game =
+      running && game_id == QString::fromStdString(SConfig::GetInstance().GetGameID());
+
+  HaokeSaveStatesDialog::Callbacks cbs;
+  cbs.save_slot = [this, same_running_game](int slot) {
+    if (!same_running_game)
+      return;
+    if (!Config::Get(Config::MAIN_ENABLE_SAVESTATES))
+      Config::SetBaseOrCurrent(Config::MAIN_ENABLE_SAVESTATES, true);
+    CaptureHaokeStateThumbnail(slot);
+    State::Save(m_system, slot);
+    (void)State::GetUnixTimeOfSlot(slot);
+    if (m_haoke_console_bar)
+      m_haoke_console_bar->UpdateResumeState();
+  };
+  cbs.load_slot = [this, same_running_game, game_id, game_path](int slot) {
+    if (same_running_game)
+    {
+      State::Load(m_system, slot);
+    }
+    else if (!game_path.isEmpty() && QFileInfo::exists(game_path))
+    {
+      const QString state_path = HaokeWin::GetSaveStateSlotPath(game_id, slot);
+      StartGame(game_path, ScanForSecondDisc::Yes,
+                std::make_unique<BootSessionData>(state_path.toStdString(),
+                                                  DeleteSavestateAfterBoot::No));
+    }
+  };
+  cbs.on_settings_changed = [this] {
+    if (m_haoke_quick_bar)
+      m_haoke_quick_bar->SyncVisualState();
+    if (m_haoke_console_bar)
+      m_haoke_console_bar->UpdateResumeState();
+  };
+
+  HaokeSaveStatesDialog dlg(game_id, game_title, same_running_game, std::move(cbs), this);
+  dlg.exec();
+}
+
+void MainWindow::ShowHaokeBackup()
+{
+  HaokeBackupDialog dlg(this);
+  dlg.exec();
+  if (m_haoke_console_bar)
+    m_haoke_console_bar->UpdateResumeState();
+  m_game_list->RefreshHaokeVisuals();
+}
+
+void MainWindow::ShowHaokeCheatImport(const UICommon::GameFile* explicit_game)
+{
+  std::string game_id;
+  u16 revision = 0;
+  QString title;
+
+  if (explicit_game != nullptr)
+  {
+    game_id = explicit_game->GetGameID();
+    revision = explicit_game->GetRevision();
+    title = QString::fromStdString(
+        explicit_game->GetName(Core::TitleDatabase{}, HaokeWin::GetPreferredGameTitleLanguage()));
+  }
+  else if (!Core::IsUninitialized(m_system))
+  {
+    game_id = SConfig::GetInstance().GetGameID();
+    revision = SConfig::GetInstance().GetRevision();
+    title = m_haoke_active_game_title;
+  }
+  else if (auto selected = m_game_list->GetSelectedGame())
+  {
+    game_id = selected->GetGameID();
+    revision = selected->GetRevision();
+    title = QString::fromStdString(
+        selected->GetName(Core::TitleDatabase{}, HaokeWin::GetPreferredGameTitleLanguage()));
+  }
+
+  if (game_id.empty())
+  {
+    ModalMessageBox::information(
+        this, HaokeWin::Tr("请先选择游戏", "Select a Game First"),
+        HaokeWin::Tr("请先在游戏库中选中一款游戏（或先运行游戏），再导入中文金手指。",
+                     "Please select a game in the library (or start one) before importing cheats."));
+    return;
+  }
+
+  HaokeCheatImportDialog dlg(game_id, revision, title, this);
+  dlg.exec();
+}
+
+void MainWindow::OnHaokeQuickSave()
+{
+  if (Core::IsUninitialized(m_system))
+    return;
+  if (!Config::Get(Config::MAIN_ENABLE_SAVESTATES))
+    Config::SetBaseOrCurrent(Config::MAIN_ENABLE_SAVESTATES, true);
+  const int slot = HaokeWin::GetQuickStateSlot();
+  CaptureHaokeStateThumbnail(slot);
+  State::Save(m_system, slot);
+  if (m_haoke_console_bar)
+    m_haoke_console_bar->UpdateResumeState();
+  statusBar()->showMessage(
+      HaokeWin::Tr("已快速存档到槽位 %1", "Quick saved to Slot %1").arg(slot), 3000);
+}
+
+void MainWindow::OnHaokeQuickLoad()
+{
+  if (Core::IsUninitialized(m_system))
+    return;
+  const int slot = HaokeWin::GetQuickStateSlot();
+  const QString game_id = QString::fromStdString(SConfig::GetInstance().GetGameID());
+  if (!HaokeWin::HasSaveStateSlot(game_id, slot))
+  {
+    ModalMessageBox::information(
+        this, HaokeWin::Tr("当前槽位为空", "Empty Save Slot"),
+        HaokeWin::Tr("快捷槽位 %1 尚未保存进度，请先点击「存」保存后再读档。",
+                     "Quick Slot %1 has no saved state yet. Save first before loading.")
+            .arg(slot));
+    return;
+  }
+  State::Load(m_system, slot);
+  statusBar()->showMessage(
+      HaokeWin::Tr("已读取槽位 %1 存档", "Loaded quick save from Slot %1").arg(slot), 3000);
+}
+
+void MainWindow::OnHaokeFastForwardToggled(bool enabled)
+{
+  m_haoke_ff_enabled = enabled;
+  const float speed = enabled ? HaokeWin::GetFastForwardSpeed() : 1.0f;
+  Config::SetCurrent(Config::MAIN_EMULATION_SPEED, speed);
+  statusBar()->showMessage(
+      enabled ? HaokeWin::Tr("加速已开启（%1）", "Fast-forward ON (%1)")
+                    .arg(HaokeWin::FormatSpeedShort(speed))
+              : HaokeWin::Tr("已恢复原速（1x）", "Speed restored (1x)"),
+      2500);
+}
+
+void MainWindow::OnHaokeFastForwardSpeedChanged(float speed)
+{
+  if (m_haoke_ff_enabled && !Core::IsUninitialized(m_system))
+    Config::SetCurrent(Config::MAIN_EMULATION_SPEED, speed);
+}
+
+void MainWindow::OnHaokeCycleResolution()
+{
+  const int cur = Config::Get(Config::GFX_EFB_SCALE);
+  int next = 1;
+  if (cur <= 1)
+    next = 2;
+  else if (cur == 2)
+    next = 3;
+  else
+    next = 1;
+  Config::SetBaseOrCurrent(Config::GFX_EFB_SCALE, next);
+  Config::Save();
+  if (m_haoke_quick_bar)
+    m_haoke_quick_bar->SyncVisualState();
+  statusBar()->showMessage(
+      HaokeWin::Tr("内部分辨率已切换为 %1x", "Internal resolution switched to %1x").arg(next), 2500);
+}
+
+void MainWindow::OnHaokeApplyWiiPreset(HaokeWin::WiiControlPreset preset, bool reset_kb_mouse)
+{
+  if (!HaokeWin::ApplyWiiPreset(preset, reset_kb_mouse))
+    return;
+
+  if (m_haoke_quick_bar)
+    m_haoke_quick_bar->SyncVisualState();
+
+  const QString desc = HaokeWin::GetWiiPresetDescription(preset);
+  const QString msg =
+      reset_kb_mouse
+          ? HaokeWin::Tr("已应用 Wii 预设「%1」并恢复推荐键鼠默认键位",
+                         "Applied Wii preset \"%1\" with recommended KB/mouse defaults")
+                .arg(desc)
+          : HaokeWin::Tr("已切换 Wii 预设：%1（保留现有键位绑定）",
+                         "Switched Wii preset: %1 (existing bindings preserved)")
+                .arg(desc);
+  statusBar()->showMessage(msg, 3500);
+  if (!Core::IsUninitialized(m_system))
+  {
+    OSD::AddMessage(
+        fmt::format("Wii Preset: {}", HaokeWin::GetWiiPresetShortLabel(preset).toStdString()),
+        2500);
+  }
+}
+
+void MainWindow::OnHaokeWiiShakePressed()
+{
+  if (Core::IsUninitialized(m_system))
+    return;
+  HaokeWin::SetWiiShakeActive(true);
+}
+
+void MainWindow::OnHaokeWiiShakeReleased()
+{
+  if (Core::IsUninitialized(m_system))
+  {
+    HaokeWin::SetWiiShakeActive(false);
+    return;
+  }
+  HaokeWin::TriggerWiiShakePulse(320);
+}
+
+void MainWindow::OnHaokeFpsToggled(bool enabled)
+{
+  Config::SetBaseOrCurrent(Config::GFX_SHOW_FPS, enabled);
+  Config::SetBaseOrCurrent(Config::GFX_SHOW_SPEED, enabled);
+  Config::Save();
+}
+
+void MainWindow::OnHaokeResumeLastGame()
+{
+  const QString path = HaokeWin::GetLastPlayedGamePath();
+  const QString game_id = HaokeWin::GetLastPlayedGameId();
+  if (path.isEmpty() || !QFileInfo::exists(path))
+  {
+    if (m_haoke_console_bar)
+      m_haoke_console_bar->UpdateResumeState();
+    return;
+  }
+
+  const int quick_slot = HaokeWin::GetQuickStateSlot();
+  if (!game_id.isEmpty() && HaokeWin::HasSaveStateSlot(game_id, quick_slot))
+  {
+    const QString state_path = HaokeWin::GetSaveStateSlotPath(game_id, quick_slot);
+    StartGame(path, ScanForSecondDisc::Yes,
+              std::make_unique<BootSessionData>(state_path.toStdString(),
+                                                DeleteSavestateAfterBoot::No));
+  }
+  else
+  {
+    StartGame(path, ScanForSecondDisc::Yes);
+  }
+}
+
+void MainWindow::OnHaokeCycleTheme()
+{
+  HaokeWin::CycleThemeMode();
+  Settings::Instance().SetStyleType(Settings::StyleType::System);
+  Settings::Instance().ApplyStyle();
+  Settings::Instance().TriggerThemeChanged();
+  if (m_haoke_console_bar)
+    m_haoke_console_bar->UpdateThemeButton();
+}
+
+void MainWindow::OnHaokeCheckUpdates()
+{
+  if (m_haoke_update_controller)
+    m_haoke_update_controller->CheckManually(this);
+}
+
+void MainWindow::UpdateHaokeUpdateLifecycle()
+{
+  if (!m_haoke_update_controller)
+    return;
+  const bool foreground = isVisible() && !isMinimized() && isActiveWindow();
+  const bool can_prompt =
+      Core::IsUninitialized(m_system) && !Settings::Instance().IsBatchModeEnabled();
+  m_haoke_update_controller->SetLifecycle(foreground, can_prompt);
+}
+
+void MainWindow::changeEvent(QEvent* event)
+{
+  QMainWindow::changeEvent(event);
+  if (event && (event->type() == QEvent::ActivationChange ||
+                event->type() == QEvent::WindowStateChange))
+  {
+    UpdateHaokeUpdateLifecycle();
+  }
 }

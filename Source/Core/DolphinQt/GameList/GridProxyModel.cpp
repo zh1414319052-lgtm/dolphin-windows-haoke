@@ -5,10 +5,12 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QSize>
 
 #include "DolphinQt/GameList/GameListModel.h"
+#include "DolphinQt/Haoke/HaokeWindows.h"
 
 #include "Core/Config/UISettings.h"
 
@@ -33,11 +35,35 @@ QVariant GridProxyModel::data(const QModelIndex& i, int role) const
   else if (role == Qt::DecorationRole)
   {
     auto* model = static_cast<GameListModel*>(sourceModel());
-
-    const auto& buffer = model->GetGameFile(source_index.row())->GetCoverImage().buffer;
+    const auto game_file = model->GetGameFile(source_index.row());
+    const QString game_id = QString::fromStdString(game_file->GetGameID());
 
     QSize size = Config::Get(Config::MAIN_USE_GAME_COVERS) ? QSize(160, 224) : LARGE_BANNER_SIZE;
-    QPixmap pixmap(size * model->GetScale() * QPixmap().devicePixelRatio());
+    const QSize target_size = size * model->GetScale() * QPixmap().devicePixelRatio();
+
+    // Haoke custom cover takes highest priority (persisted in <UserDir>/HaokeCovers/<GameID>.png).
+    const QString custom_cover = HaokeWin::GetCustomCoverPath(game_id);
+    if (!custom_cover.isEmpty() && HaokeWin::HasCustomCover(game_id))
+    {
+      QPixmap custom_px(custom_cover);
+      if (!custom_px.isNull())
+      {
+        QPixmap scaled = custom_px.scaled(QSize(160, 224) * model->GetScale() * custom_px.devicePixelRatio(),
+                                          Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        QPixmap rounded(scaled.size());
+        rounded.fill(Qt::transparent);
+        QPainter rp(&rounded);
+        rp.setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath path;
+        path.addRoundedRect(rounded.rect(), 10, 10);
+        rp.setClipPath(path);
+        rp.drawPixmap(0, 0, scaled);
+        return rounded;
+      }
+    }
+
+    const auto& buffer = game_file->GetCoverImage().buffer;
+    QPixmap pixmap(target_size);
 
     if (buffer.empty() || !Config::Get(Config::MAIN_USE_GAME_COVERS))
     {

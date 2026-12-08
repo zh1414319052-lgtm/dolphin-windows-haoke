@@ -16685,3 +16685,7 @@ msgstr "帮助"
 #: qtbase/src/gui/kernel/qplatformtheme.cpp:742
 msgid "Restore Defaults"
 msgstr "恢复默认值"
+
+#: Source/Core/Core/HotkeyManager.cpp
+msgid "Wii Shake (Mario Galaxy Spin)"
+msgstr "Wii 摇晃（马力欧银河旋转）"

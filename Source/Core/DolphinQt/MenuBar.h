@@ -12,6 +12,7 @@
 #include <QPointer>
 
 #include "Common/CommonTypes.h"
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #ifdef RC_CLIENT_SUPPORTS_RAINTEGRATION
 #include "Common/HookableEvent.h"
 #endif  // RC_CLIENT_SUPPORTS_RAINTEGRATION
@@ -95,7 +96,12 @@ signals:
   void BootGameCubeIPL(DiscIO::Region region);
   void ShowFIFOPlayer();
   void ShowAboutDialog();
+  void CheckHaokeUpdates();
   void ShowCheatsManager();
+  void ShowHaokeSaveStates();
+  void ShowHaokeBackup();
+  void ShowHaokeCheatImport();
+  void ApplyHaokeWiiPreset(HaokeWin::WiiControlPreset preset, bool reset_kb_mouse);
   void ShowResourcePackManager();
   void ShowSkylanderPortal();
   void ShowInfinityBase();

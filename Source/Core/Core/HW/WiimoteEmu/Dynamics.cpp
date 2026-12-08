@@ -80,9 +80,10 @@ Common::Quaternion ComplementaryFilter(const Common::Quaternion& gyroscope,
 }
 
 void EmulateShake(PositionalState* state, ControllerEmu::Shake* const shake_group,
-                  float time_elapsed)
+                  float time_elapsed, const ControllerEmu::InputOverrideFunction& override_func)
 {
-  auto target_position = shake_group->GetState() * float(shake_group->GetIntensity() / 2);
+  auto target_position =
+      shake_group->GetState(true, override_func) * float(shake_group->GetIntensity() / 2);
   for (std::size_t i = 0; i != target_position.data.size(); ++i)
   {
     if (state->velocity.data[i] * std::copysign(1.f, target_position.data[i]) < 0 ||

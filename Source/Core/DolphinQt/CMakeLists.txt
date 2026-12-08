@@ -37,6 +37,22 @@ set_property(TARGET Qt6::Core PROPERTY INTERFACE_COMPILE_FEATURES "")
 add_executable(dolphin-emu
   AboutDialog.cpp
   AboutDialog.h
+  Haoke/HaokeBackupDialog.cpp
+  Haoke/HaokeBackupDialog.h
+  Haoke/HaokeCheatImportDialog.cpp
+  Haoke/HaokeCheatImportDialog.h
+  Haoke/HaokeConsoleBar.cpp
+  Haoke/HaokeConsoleBar.h
+  Haoke/HaokeQuickBar.cpp
+  Haoke/HaokeQuickBar.h
+  Haoke/HaokeSaveStatesDialog.cpp
+  Haoke/HaokeSaveStatesDialog.h
+  Haoke/HaokeUpdateController.cpp
+  Haoke/HaokeUpdateController.h
+  Haoke/HaokeUpdateVerifier.cpp
+  Haoke/HaokeUpdateVerifier.h
+  Haoke/HaokeWindows.cpp
+  Haoke/HaokeWindows.h
   CheatSearchFactoryWidget.cpp
   CheatSearchFactoryWidget.h
   CheatSearchWidget.cpp
@@ -467,6 +483,7 @@ PRIVATE
 target_link_libraries(dolphin-emu
 PRIVATE
   core
+  ed25519
   Qt6::Widgets
   uicommon
   imgui
@@ -493,6 +510,7 @@ if (WIN32)
     gdi32.lib
     shell32.lib
     dwmapi.lib # Needed to set window decorations for dark theme
+    winhttp.lib # Needed for Haoke signed update notifications (HTTPS no-redirect)
   )
 endif()
 
@@ -767,4 +785,32 @@ if(USE_RETRO_ACHIEVEMENTS)
   if(RC_CLIENT_SUPPORTS_RAINTEGRATION)
     target_compile_definitions(dolphin-emu PRIVATE -DRC_CLIENT_SUPPORTS_RAINTEGRATION)
   endif()
+endif()
+
+if(HAOKE_WIN_STAGE_FORMAL)
+  target_compile_definitions(dolphin-emu PRIVATE HAOKE_WIN_STAGE_FORMAL=1)
+endif()
+
+if(WIN32)
+  add_executable(haoke-update-tests EXCLUDE_FROM_ALL
+    Haoke/HaokeUpdateTests.cpp
+    Haoke/HaokeUpdateVerifier.cpp
+    Haoke/HaokeUpdateVerifier.h
+  )
+  target_include_directories(haoke-update-tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/Source/Core
+    ${CMAKE_SOURCE_DIR}/Externals/ed25519
+  )
+  if(HAOKE_WIN_STAGE_FORMAL)
+    target_compile_definitions(haoke-update-tests PRIVATE HAOKE_WIN_STAGE_FORMAL=1)
+  endif()
+  target_link_libraries(haoke-update-tests PRIVATE
+    ed25519
+    Qt6::Core
+    Qt6::Gui
+    winhttp.lib
+  )
+  set_target_properties(haoke-update-tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+  )
 endif()

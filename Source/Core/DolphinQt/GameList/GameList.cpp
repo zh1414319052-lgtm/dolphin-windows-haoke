@@ -29,16 +29,19 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHeaderView>
+#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
 #include <QMap>
 #include <QMenu>
+#include <QPushButton>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
 #include <QTableView>
 #include <QUrl>
+#include <QVBoxLayout>
 
 #ifdef _WIN32
 #include "Common/Contains.h"
@@ -60,6 +63,7 @@
 #include "DolphinQt/ConvertDialog.h"
 #include "DolphinQt/GameList/GridProxyModel.h"
 #include "DolphinQt/GameList/ListProxyModel.h"
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/MenuBar.h"
 #include "DolphinQt/QtUtils/DolphinFileDialog.h"
 #include "DolphinQt/QtUtils/DoubleClickEventFilter.h"
@@ -305,35 +309,93 @@ void GameList::UpdateColumnVisibility()
 
 void GameList::MakeEmptyView()
 {
-  const QString refreshing_msg = tr("Refreshing...");
-  const QString empty_msg = tr("Dolphin could not find any GameCube/Wii ISOs or WADs.\n"
-                               "Double-click here to set a games directory...");
+  const QString refreshing_title = HaokeWin::Tr("正在扫描游戏库...", "Scanning game library...");
+  const QString empty_title = HaokeWin::Tr("游戏库还是空的", "Your Game Library Is Empty");
+  const QString empty_desc = HaokeWin::Tr(
+      "点击下方按钮选择存放 GameCube / Wii 游戏的文件夹（默认自动扫描子文件夹）。\n\n"
+      "支持 ISO、GCM、CISO、GCZ、WBFS、WIA、RVZ、WAD、DOL、ELF 等格式。\n"
+      "请只使用你合法拥有的游戏文件。",
+      "Choose a folder containing your GameCube / Wii games (subfolders are scanned automatically).\n\n"
+      "Supports ISO, GCM, CISO, GCZ, WBFS, WIA, RVZ, WAD, DOL, ELF and more.\n"
+      "Please only use game dumps you legally own.");
 
-  m_empty = new QLabel(this);
-  m_empty->setText(refreshing_msg);
-  m_empty->setEnabled(false);
-  m_empty->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+  m_empty = new QWidget(this);
+  auto* outer = new QVBoxLayout(m_empty);
+  outer->setAlignment(Qt::AlignCenter);
+  outer->setContentsMargins(32, 32, 32, 32);
 
-  auto event_filter = new DoubleClickEventFilter{m_empty};
-  m_empty->installEventFilter(event_filter);
-  connect(event_filter, &DoubleClickEventFilter::doubleClicked, [this] {
+  auto* card = new QFrame(m_empty);
+  card->setProperty("haokeCard", true);
+  card->setMaximumWidth(560);
+  card->setMinimumWidth(420);
+
+  auto* card_layout = new QVBoxLayout(card);
+  card_layout->setContentsMargins(36, 32, 36, 30);
+  card_layout->setSpacing(14);
+  card_layout->setAlignment(Qt::AlignHCenter);
+
+  auto* badge = new QLabel(card);
+  badge->setPixmap(Resources::GetAppIcon().pixmap(84, 84));
+  badge->setAlignment(Qt::AlignCenter);
+  card_layout->addWidget(badge);
+
+  m_empty_title = new QLabel(refreshing_title, card);
+  m_empty_title->setAlignment(Qt::AlignCenter);
+  m_empty_title->setStyleSheet(QStringLiteral("font-size: 20px; font-weight: 700;"));
+  card_layout->addWidget(m_empty_title);
+
+  m_empty_desc = new QLabel(empty_desc, card);
+  m_empty_desc->setAlignment(Qt::AlignCenter);
+  m_empty_desc->setWordWrap(true);
+  m_empty_desc->setStyleSheet(QStringLiteral("font-size: 13px; line-height: 1.5;"));
+  card_layout->addWidget(m_empty_desc);
+
+  auto* btn_row = new QHBoxLayout;
+  btn_row->setSpacing(12);
+  btn_row->setAlignment(Qt::AlignCenter);
+
+  auto* add_dir_btn =
+      new QPushButton(HaokeWin::Tr("+ 添加游戏文件夹", "+ Add Games Folder"), card);
+  add_dir_btn->setProperty("haokeRole", QStringLiteral("primary"));
+  add_dir_btn->setMinimumHeight(40);
+  add_dir_btn->setCursor(Qt::PointingHandCursor);
+  auto pick_folder = [this] {
     auto current_dir = QDir::currentPath();
     auto dir = DolphinFileDialog::getExistingDirectory(this, tr("Select a Directory"), current_dir);
     if (!dir.isEmpty())
       Settings::Instance().AddPath(dir);
-  });
+  };
+  connect(add_dir_btn, &QPushButton::clicked, this, pick_folder);
+
+  auto* open_file_btn =
+      new QPushButton(HaokeWin::Tr("打开单个文件...", "Open File..."), card);
+  open_file_btn->setMinimumHeight(40);
+  open_file_btn->setCursor(Qt::PointingHandCursor);
+  connect(open_file_btn, &QPushButton::clicked, this, &GameList::OpenFileRequested);
+
+  btn_row->addWidget(add_dir_btn);
+  btn_row->addWidget(open_file_btn);
+  card_layout->addSpacing(6);
+  card_layout->addLayout(btn_row);
+
+  outer->addWidget(card);
+
+  auto* event_filter = new DoubleClickEventFilter{m_empty};
+  m_empty->installEventFilter(event_filter);
+  connect(event_filter, &DoubleClickEventFilter::doubleClicked, this, pick_folder);
 
   QSizePolicy size_policy{m_empty->sizePolicy()};
   size_policy.setRetainSizeWhenHidden(true);
   m_empty->setSizePolicy(size_policy);
 
-  connect(&Settings::Instance(), &Settings::GameListRefreshRequested, this, [this, refreshing_msg] {
-    m_empty->setText(refreshing_msg);
-    m_empty->setEnabled(false);
-  });
-  connect(&Settings::Instance(), &Settings::GameListRefreshCompleted, this, [this, empty_msg] {
-    m_empty->setText(empty_msg);
-    m_empty->setEnabled(true);
+  connect(&Settings::Instance(), &Settings::GameListRefreshRequested, this,
+          [this, refreshing_title] {
+            if (m_empty_title)
+              m_empty_title->setText(refreshing_title);
+          });
+  connect(&Settings::Instance(), &Settings::GameListRefreshCompleted, this, [this, empty_title] {
+    if (m_empty_title)
+      m_empty_title->setText(empty_title);
   });
 }
 
@@ -426,6 +488,47 @@ void GameList::ShowContextMenu(const QPoint&)
     const auto game = GetSelectedGame();
     const bool is_mod_descriptor = game->IsModDescriptor();
     DiscIO::Platform platform = game->GetPlatform();
+    const QString game_id = QString::fromStdString(game->GetGameID());
+
+    // Haoke quick actions at the top of context menu
+    const bool is_fav = HaokeWin::IsFavorite(game_id);
+    menu->addAction(
+        is_fav ? HaokeWin::Tr("☆ 取消收藏", "☆ Remove from Favorites")
+               : HaokeWin::Tr("★ 收藏游戏", "★ Add to Favorites"),
+        this, [this, game_id] {
+          HaokeWin::ToggleFavorite(game_id);
+          RefreshHaokeVisuals();
+        });
+    menu->addAction(HaokeWin::Tr("🖼 设置自定义封面...", "🖼 Set Custom Cover..."), this,
+                    [this, game_id] {
+                      const QString img_path = DolphinFileDialog::getOpenFileName(
+                          this, HaokeWin::Tr("选择自定义封面图片", "Select Custom Cover Image"),
+                          QString(),
+                          QStringLiteral("%1 (*.png *.jpg *.jpeg *.webp *.bmp)")
+                              .arg(HaokeWin::Tr("图片文件", "Image Files")));
+                      if (!img_path.isEmpty())
+                      {
+                        if (HaokeWin::SaveCustomCover(game_id, img_path))
+                          RefreshHaokeVisuals();
+                        else
+                          ModalMessageBox::warning(
+                              this, HaokeWin::Tr("封面设置失败", "Cover Failed"),
+                              HaokeWin::Tr("无法读取所选图片文件。", "Unable to load selected image."));
+                      }
+                    });
+    if (HaokeWin::HasCustomCover(game_id))
+    {
+      menu->addAction(HaokeWin::Tr("恢复默认封面", "Reset Custom Cover"), this, [this, game_id] {
+        HaokeWin::RemoveCustomCover(game_id);
+        RefreshHaokeVisuals();
+      });
+    }
+    menu->addAction(HaokeWin::Tr("💾 6 槽可视化即时存档...", "💾 6-Slot Visual Save States..."),
+                    this, [this, game] { emit OpenSaveStatesRequested(*game); });
+    menu->addAction(HaokeWin::Tr("📜 导入中文金手指...", "📜 Import Chinese Cheats..."), this,
+                    [this, game] { emit OpenCheatImportRequested(*game); });
+    menu->addSeparator();
+
     menu->addAction(tr("&Properties"), this, &GameList::OpenProperties);
     if (!is_mod_descriptor && platform != DiscIO::Platform::ELFOrDOL)
     {
@@ -974,6 +1077,27 @@ void GameList::SetPreferredView(bool list)
   m_prefer_list = list;
   Settings::Instance().SetPreferredView(list);
   ConsiderViewChange();
+  emit PreferredViewChanged(list);
+}
+
+void GameList::SetHaokePlatformFilter(int filter)
+{
+  m_model.SetHaokePlatformFilter(filter);
+  OnGameListVisibilityChanged();
+}
+
+void GameList::SetHaokeStatusFilter(int filter)
+{
+  m_model.SetHaokeStatusFilter(filter);
+  OnGameListVisibilityChanged();
+}
+
+void GameList::RefreshHaokeVisuals()
+{
+  m_model.RefreshVisuals();
+  m_list_proxy->invalidate();
+  m_grid_proxy->invalidate();
+  UpdateGameCount();
 }
 
 void GameList::ConsiderViewChange()
@@ -1171,6 +1295,9 @@ void GameList::UpdateGameCount() const
   const int total_games = m_model.rowCount(QModelIndex{});
   const int visible_games = m_list_proxy->rowCount();
 
+  int all = 0, gc = 0, wii = 0, wiiware = 0;
+  m_model.GetPlatformCounts(all, gc, wii, wiiware);
+  emit PlatformCountsChanged(all, gc, wii, wiiware);
   emit GameCountUpdated(total_games, visible_games);
 }
 

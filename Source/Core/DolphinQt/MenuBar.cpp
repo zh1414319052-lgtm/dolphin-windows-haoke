@@ -51,6 +51,7 @@
 #include "DiscIO/Enums.h"
 #include "DiscIO/NANDImporter.h"
 
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/Host.h"
 #include "DolphinQt/NANDRepairDialog.h"
 #include "DolphinQt/QtUtils/DolphinFileDialog.h"
@@ -281,6 +282,37 @@ void MenuBar::AddToolsMenu()
                         [this] { emit ShowResourcePackManager(); });
 
   tools_menu->addAction(tr("&Cheats Manager"), this, [this] { emit ShowCheatsManager(); });
+  tools_menu->addAction(HaokeWin::Tr("📜 导入中文金手指...", "📜 Import Chinese Cheats..."), this,
+                        [this] { emit ShowHaokeCheatImport(); });
+  tools_menu->addAction(HaokeWin::Tr("💾 6 槽可视化即时存档墙...", "💾 6-Slot Visual Save States..."),
+                        this, [this] { emit ShowHaokeSaveStates(); });
+  tools_menu->addAction(HaokeWin::Tr("📦 精简备份与恢复 (ZIP)...", "📦 Compact Backup & Restore (ZIP)..."),
+                        this, [this] { emit ShowHaokeBackup(); });
+  QMenu* haoke_wii_preset_menu =
+      tools_menu->addMenu(HaokeWin::Tr("🎮 Wii 一键控制预设", "🎮 Wii Control Presets"));
+  haoke_wii_preset_menu->addAction(
+      HaokeWin::GetWiiPresetDescription(HaokeWin::WiiControlPreset::Sideways), this, [this] {
+        emit ApplyHaokeWiiPreset(HaokeWin::WiiControlPreset::Sideways, false);
+      });
+  haoke_wii_preset_menu->addAction(
+      HaokeWin::GetWiiPresetDescription(HaokeWin::WiiControlPreset::Upright), this, [this] {
+        emit ApplyHaokeWiiPreset(HaokeWin::WiiControlPreset::Upright, false);
+      });
+  haoke_wii_preset_menu->addAction(
+      HaokeWin::GetWiiPresetDescription(HaokeWin::WiiControlPreset::Nunchuk), this, [this] {
+        emit ApplyHaokeWiiPreset(HaokeWin::WiiControlPreset::Nunchuk, false);
+      });
+  haoke_wii_preset_menu->addAction(
+      HaokeWin::GetWiiPresetDescription(HaokeWin::WiiControlPreset::Classic), this, [this] {
+        emit ApplyHaokeWiiPreset(HaokeWin::WiiControlPreset::Classic, false);
+      });
+  haoke_wii_preset_menu->addSeparator();
+  haoke_wii_preset_menu->addAction(
+      HaokeWin::Tr("⌨️ 为当前方案恢复推荐键鼠默认键位",
+                   "⌨️ Restore Recommended KB/Mouse Defaults"),
+      this, [this] {
+        emit ApplyHaokeWiiPreset(HaokeWin::GetCurrentWiiPreset(), true);
+      });
 
   tools_menu->addAction(tr("&FIFO Player"), this, &MenuBar::ShowFIFOPlayer);
 
@@ -698,6 +730,8 @@ void MenuBar::AddHelpMenu()
   help_menu->addSeparator();
 #endif
 
+  help_menu->addAction(HaokeWin::Tr("检查浩科版更新...", "Check for Haoke Updates..."), this,
+                       &MenuBar::CheckHaokeUpdates);
   help_menu->addAction(tr("&About"), this, &MenuBar::ShowAboutDialog);
 }
 

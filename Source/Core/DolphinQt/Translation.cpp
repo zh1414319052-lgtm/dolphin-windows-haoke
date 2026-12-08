@@ -21,6 +21,7 @@
 
 #include "Core/Config/MainSettings.h"
 
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 
 #include "UICommon/UICommon.h"
@@ -312,8 +313,29 @@ void Translation::Initialize()
   std::string configured_language = Config::Get(Config::MAIN_INTERFACE_LANGUAGE);
   if (!configured_language.empty())
   {
-    if (TryInstallTranslator(QString::fromStdString(configured_language)))
+    const QString cfg_q = QString::fromStdString(configured_language);
+    const bool cfg_is_zh = HaokeWin::ResolveIsChinesePrimaryLanguage(QStringList{cfg_q});
+    if (cfg_is_zh)
+    {
+      // Any Chinese variant (including zh_TW/zh_HK/zh_Hant) maps to Simplified Chinese (zh_CN).
+      if (TryInstallTranslator(QStringLiteral("zh_CN")))
+      {
+        HaokeWin::SetResolvedChineseUI(true);
+        return;
+      }
+    }
+    else if (cfg_q.startsWith(QStringLiteral("en"), Qt::CaseInsensitive))
+    {
+      QLocale::setDefault(QLocale(cfg_q));
+      UICommon::SetLocale(configured_language);
+      HaokeWin::SetResolvedChineseUI(false);
       return;
+    }
+    else if (TryInstallTranslator(cfg_q))
+    {
+      HaokeWin::SetResolvedChineseUI(false);
+      return;
+    }
 
     ModalMessageBox::warning(
         nullptr, QObject::tr("Error"),
@@ -321,9 +343,21 @@ void Translation::Initialize()
     Config::SetBase(Config::MAIN_INTERFACE_LANGUAGE, "");
   }
 
-  for (const auto& lang : QLocale::system().uiLanguages())
+  // Haoke primary-language contract: ONLY the first item in the system UI language preference
+  // list decides Simplified Chinese vs. English. Never fall through to a secondary zh* candidate.
+  const QStringList system_langs = QLocale::system().uiLanguages();
+  const bool primary_is_zh = HaokeWin::ResolveIsChinesePrimaryLanguage(system_langs);
+  if (primary_is_zh)
   {
-    if (TryInstallTranslator(lang))
-      break;
+    if (TryInstallTranslator(QStringLiteral("zh_CN")))
+    {
+      HaokeWin::SetResolvedChineseUI(true);
+      return;
+    }
   }
+
+  // English (or any non-zh primary language): use built-in English source strings cleanly.
+  HaokeWin::SetResolvedChineseUI(false);
+  QLocale::setDefault(QLocale(QStringLiteral("en_US")));
+  UICommon::SetLocale("en");
 }
