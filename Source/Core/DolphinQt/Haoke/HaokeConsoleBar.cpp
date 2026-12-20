@@ -131,22 +131,19 @@ void HaokeConsoleBar::UpdateResumeState()
   const QString last_id = HaokeWin::GetLastPlayedGameId();
   const QString last_title = HaokeWin::GetLastPlayedGameTitle();
   const bool path_ok = !last_path.isEmpty() && QFileInfo::exists(last_path);
-  const bool has_auto = path_ok && !last_id.isEmpty() &&
-                        HaokeWin::HasSaveStateSlot(last_id, HaokeWin::GetQuickStateSlot());
-
+  const int slot = path_ok && !last_id.isEmpty() ? HaokeWin::GetResumeSlot(last_id) : -1;
   m_btn_resume->setVisible(path_ok);
   m_btn_resume->setEnabled(path_ok);
   if (path_ok)
   {
     const QString shown = last_title.isEmpty() ? QFileInfo(last_path).completeBaseName() : last_title;
-    m_btn_resume->setText(has_auto ? HaokeWin::Tr("▶ 继续存档", "▶ Resume Save")
-                                   : HaokeWin::Tr("▶ 继续上次游戏", "▶ Play Last"));
-    m_btn_resume->setToolTip(
-        has_auto
-            ? HaokeWin::Tr("启动「%1」并读取快速槽位 %2", "Launch \"%1\" and load quick slot %2")
-                  .arg(shown)
-                  .arg(HaokeWin::GetQuickStateSlot())
-            : HaokeWin::Tr("启动上次游玩的游戏「%1」", "Launch last played game \"%1\"").arg(shown));
+    const bool exit_save = slot == HaokeWin::EXIT_SLOT;
+    const auto kind = exit_save ? HaokeWin::Tr("退出存档", "Exit save") :
+                                 HaokeWin::Tr("快捷槽 %1", "Quick slot %1").arg(slot);
+    m_btn_resume->setText(exit_save ? HaokeWin::Tr("▶ 继续退出存档", "▶ Resume exit save") :
+                          slot > 0 ? HaokeWin::Tr("▶ 继续快捷档", "▶ Resume quick save") :
+                                     HaokeWin::Tr("▶ 继续上次游戏", "▶ Play last"));
+    m_btn_resume->setToolTip(slot >= 0 ? QStringLiteral("%1 · %2").arg(shown, kind) : shown);
   }
 }
 

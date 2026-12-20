@@ -17,6 +17,10 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QVBoxLayout>
+#include <QScreen>
+#include <QScrollArea>
+
+#include <algorithm>
 
 #include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
@@ -28,17 +32,26 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
       m_running(emulation_running), m_callbacks(std::move(callbacks))
 {
   setWindowTitle(HaokeWin::Tr("6 槽可视化即时存档墙", "6-Slot Visual Save States"));
-  setMinimumWidth(820);
-
-  auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(18, 16, 18, 16);
-  root->setSpacing(12);
+  const auto area = (parent ? parent->screen() : screen())->availableGeometry();
+  const bool compact = area.height() < 825;
+  auto* outer = new QVBoxLayout(this);
+  outer->setContentsMargins(12, 10, 12, 10);
+  outer->setSpacing(8);
+  auto* scroll = new QScrollArea(this);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidgetResizable(true);
+  auto* body = new QWidget(scroll);
+  auto* root = new QVBoxLayout(body);
+  root->setContentsMargins(2, 2, 2, 2);
+  root->setSpacing(compact ? 6 : 12);
+  scroll->setWidget(body);
+  outer->addWidget(scroll, 1);
 
   // Header bar: Game title + Quick Slot selector + Exit Auto-Save checkbox
   auto* header = new QFrame(this);
   header->setProperty("haokeCard", true);
   auto* header_layout = new QHBoxLayout(header);
-  header_layout->setContentsMargins(16, 12, 16, 12);
+  header_layout->setContentsMargins(12, compact ? 6 : 12, 12, compact ? 6 : 12);
   header_layout->setSpacing(12);
 
   auto* title_box = new QVBoxLayout;
@@ -54,13 +67,18 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
                                         "Not running (Load will boot game into state)")),
       header);
   sub_lbl->setStyleSheet(QStringLiteral("font-size: 12px; color: #60687C;"));
+  title_lbl->setTextFormat(Qt::PlainText);
+  title_lbl->setToolTip(title_lbl->text());
+  title_lbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  sub_lbl->setTextFormat(Qt::PlainText);
+  sub_lbl->setWordWrap(true);
   title_box->addWidget(title_lbl);
   title_box->addWidget(sub_lbl);
   header_layout->addLayout(title_box, 1);
 
   auto* slot_lbl = new QLabel(HaokeWin::Tr("快捷存读槽位：", "Quick Slot:"), header);
   m_quick_slot_combo = new QComboBox(header);
-  m_quick_slot_combo->addItem(HaokeWin::Tr("快速/自动槽位 (10)", "Quick / Auto Slot (10)"), 10);
+  m_quick_slot_combo->addItem(HaokeWin::Tr("快捷槽位 (10)", "Quick slot 10"), 10);
   for (int i = 1; i <= 6; ++i)
     m_quick_slot_combo->addItem(HaokeWin::Tr("槽位 %1", "Slot %1").arg(i), i);
   const int cur_quick = HaokeWin::GetQuickStateSlot();
@@ -74,7 +92,7 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
   });
 
   m_auto_save_check = new QCheckBox(
-      HaokeWin::Tr("退出/停止游戏时自动存档（槽位 10）", "Auto-save on exit (Slot 10)"), header);
+      HaokeWin::Tr("独立保存退出进度", "Save separately on exit"), header);
   m_auto_save_check->setChecked(HaokeWin::IsAutoSaveOnExitEnabled());
   connect(m_auto_save_check, &QCheckBox::toggled, this, [this](bool checked) {
     HaokeWin::SetAutoSaveOnExitEnabled(checked);
@@ -87,15 +105,32 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
   header_layout->addWidget(m_auto_save_check);
   root->addWidget(header);
 
-  // Quick / Auto-Save Slot 10 Strip
+  auto* exit_row = new QHBoxLayout;
+  m_exit_preview = new QLabel(this);
+  m_exit_preview->setFixedSize(72, 40);
+  m_exit_status = new QLabel(this);
+  m_exit_load = new QPushButton(HaokeWin::Tr("读取退出存档", "Load exit save"), this);
+  exit_row->addWidget(m_exit_preview);
+  exit_row->addWidget(m_exit_status, 1);
+  exit_row->addWidget(m_exit_load);
+  connect(m_exit_load, &QPushButton::clicked, this, [this] {
+    if (m_callbacks.load_slot && ConfirmSlot(HaokeWin::EXIT_SLOT, false))
+    {
+      m_callbacks.load_slot(HaokeWin::EXIT_SLOT);
+      accept();
+    }
+  });
+  root->addLayout(exit_row);
+
+  // Slot 10 remains available for legacy states and explicit quick saves.
   auto* auto_strip = new QFrame(this);
   auto_strip->setProperty("haokeCard", true);
   auto* strip_layout = new QHBoxLayout(auto_strip);
-  strip_layout->setContentsMargins(16, 10, 16, 10);
+  strip_layout->setContentsMargins(12, compact ? 6 : 10, 12, compact ? 6 : 10);
   strip_layout->setSpacing(10);
 
   auto* slot10_title = new QLabel(
-      HaokeWin::Tr("⚡ 快速 / 退出自动存档（槽位 10）", "⚡ Quick / Exit Auto-Save (Slot 10)"),
+      HaokeWin::Tr("快捷存档（第 10 槽）", "Quick save (slot 10)"),
       auto_strip);
   slot10_title->setStyleSheet(QStringLiteral("font-weight: 700;"));
   m_slot10_status = new QLabel(auto_strip);
@@ -108,20 +143,29 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
   m_slot10_delete->setProperty("haokeRole", QStringLiteral("danger"));
 
   connect(m_slot10_save, &QPushButton::clicked, this, [this] {
-    if (m_callbacks.save_slot)
+    if (m_callbacks.save_slot && ConfirmSlot(10, true))
       m_callbacks.save_slot(10);
     RefreshSlots();
   });
   connect(m_slot10_load, &QPushButton::clicked, this, [this] {
-    if (m_callbacks.load_slot)
+    if (m_callbacks.load_slot && ConfirmSlot(10, false))
+    {
       m_callbacks.load_slot(10);
-    accept();
+      accept();
+    }
   });
   connect(m_slot10_delete, &QPushButton::clicked, this, [this] {
+    if (ModalMessageBox::question(this, HaokeWin::Tr("删除第 10 槽", "Delete slot 10"),
+        HaokeWin::Tr("确认删除快捷存档？旧版退出进度也可能保存在这里。",
+                     "Delete the quick save? This may contain a legacy exit save."),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+      return;
     const QString state_path = HaokeWin::GetSaveStateSlotPath(m_game_id, 10);
     const QString thumb_path = HaokeWin::GetSaveStateThumbPath(m_game_id, 10);
-    QFile::remove(state_path);
-    QFile::remove(thumb_path);
+    if (QFile::remove(state_path))
+      QFile::remove(thumb_path);
+    else
+      ModalMessageBox::warning(this, windowTitle(), HaokeWin::Tr("删除存档失败", "Cannot delete save"));
     RefreshSlots();
   });
 
@@ -134,10 +178,11 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
 
   // 2 x 3 Visual SaveState Card Wall (Slots 1..6)
   auto* grid = new QGridLayout;
-  grid->setSpacing(12);
+  const int columns = area.width() >= 860 ? 3 : 2;
+  grid->setSpacing(compact ? 8 : 12);
   for (int i = 0; i < 6; ++i)
   {
-    grid->addWidget(BuildSlotCard(i + 1, m_cards[i]), i / 3, i % 3);
+    grid->addWidget(BuildSlotCard(i + 1, m_cards[i]), i / columns, i % columns);
   }
   root->addLayout(grid, 1);
 
@@ -152,7 +197,17 @@ HaokeSaveStatesDialog::HaokeSaveStatesDialog(const QString& game_id, const QStri
   connect(close_btn, &QPushButton::clicked, this, &QDialog::accept);
   footer->addWidget(tip, 1);
   footer->addWidget(close_btn);
-  root->addLayout(footer);
+  tip->setWordWrap(true);
+  outer->addLayout(footer);
+  close_btn->setDefault(true);
+  for (auto* button : body->findChildren<QPushButton*>())
+  {
+    button->setAutoDefault(false);
+    button->setStyleSheet(QStringLiteral("QPushButton:disabled { background: #e5e8ee; color: #7d8698; "
+                                        "border-color: #d7dbe4; }"));
+  }
+  // Keep Close accessible even on laptops with high display scaling.
+  resize(std::min(906, area.width() - 36), std::min(758, area.height() - 56));
 
   RefreshSlots();
 }
@@ -164,11 +219,14 @@ QWidget* HaokeSaveStatesDialog::BuildSlotCard(int slot, SlotCardWidgets& out)
   card->setMinimumWidth(248);
 
   auto* layout = new QVBoxLayout(card);
-  layout->setContentsMargins(12, 12, 12, 12);
-  layout->setSpacing(8);
+  const int available = (parentWidget() ? parentWidget()->screen() : screen())->availableGeometry().height();
+  const bool compact = available < 825;
+  const int inset = compact ? 7 : 12;
+  layout->setContentsMargins(inset, inset, inset, inset);
+  layout->setSpacing(compact ? 4 : 8);
 
   out.thumb_label = new QLabel(card);
-  out.thumb_label->setFixedSize(224, 126);
+  out.thumb_label->setFixedSize(224, std::clamp((available - 478) / 2, 64, 126));
   out.thumb_label->setAlignment(Qt::AlignCenter);
   out.thumb_label->setStyleSheet(
       QStringLiteral("border-radius: 10px; background-color: #202534; color: #8A94AB; font-weight: 600;"));
@@ -194,23 +252,28 @@ QWidget* HaokeSaveStatesDialog::BuildSlotCard(int slot, SlotCardWidgets& out)
   out.delete_btn->setFixedWidth(44);
 
   connect(out.save_btn, &QPushButton::clicked, this, [this, slot] {
-    if (m_callbacks.save_slot)
+    if (m_callbacks.save_slot && ConfirmSlot(slot, true))
       m_callbacks.save_slot(slot);
     RefreshSlots();
   });
   connect(out.load_btn, &QPushButton::clicked, this, [this, slot] {
-    if (m_callbacks.load_slot)
+    if (m_callbacks.load_slot && ConfirmSlot(slot, false))
+    {
       m_callbacks.load_slot(slot);
-    accept();
+      accept();
+    }
   });
   connect(out.delete_btn, &QPushButton::clicked, this, [this, slot] {
     if (ModalMessageBox::question(
             this, HaokeWin::Tr("删除存档槽位", "Delete Save State"),
-            HaokeWin::Tr("确认删除槽位 %1 的即时存档吗？", "Delete save state in Slot %1?").arg(slot)) ==
+            HaokeWin::Tr("确认删除槽位 %1 的即时存档吗？", "Delete save state in Slot %1?").arg(slot),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) ==
         QMessageBox::Yes)
     {
-      QFile::remove(HaokeWin::GetSaveStateSlotPath(m_game_id, slot));
-      QFile::remove(HaokeWin::GetSaveStateThumbPath(m_game_id, slot));
+      if (QFile::remove(HaokeWin::GetSaveStateSlotPath(m_game_id, slot)))
+        QFile::remove(HaokeWin::GetSaveStateThumbPath(m_game_id, slot));
+      else
+        ModalMessageBox::warning(this, windowTitle(), HaokeWin::Tr("删除存档失败", "Cannot delete save"));
       RefreshSlots();
     }
   });
@@ -238,17 +301,45 @@ QString HaokeSaveStatesDialog::FormatRelativeTime(const QString& file_path) cons
   else if (secs < 86400)
     rel = HaokeWin::Tr("%1 小时前", "%1h ago").arg(secs / 3600);
   else
-    rel = dt.toString(QStringLiteral("MM-dd HH:mm"));
+    return dt.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
   return QStringLiteral("%1 · %2").arg(dt.toString(QStringLiteral("MM-dd HH:mm")), rel);
+}
+
+bool HaokeSaveStatesDialog::ConfirmSlot(int slot, bool save)
+{
+  if (!HaokeWin::HasSaveStateSlot(m_game_id, slot))
+    return save;
+  if (!m_running && !save)
+    return true;
+  const auto label = slot == HaokeWin::EXIT_SLOT ? HaokeWin::Tr("退出存档", "Exit save") :
+                     HaokeWin::Tr("第 %1 槽", "Slot %1").arg(slot);
+  const auto time = FormatRelativeTime(HaokeWin::GetSaveStateSlotPath(m_game_id, slot));
+  return ModalMessageBox::question(this, label,
+      (save ? HaokeWin::Tr("覆盖这份存档？", "Overwrite this save?") :
+              HaokeWin::Tr("读取后将丢失当前未保存的进度，继续吗？",
+                           "Loading will replace unsaved progress. Continue?")) +
+      QStringLiteral("\n") + time, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
 }
 
 void HaokeSaveStatesDialog::RefreshSlots()
 {
+  const auto exit_path = HaokeWin::GetSaveStateSlotPath(m_game_id, HaokeWin::EXIT_SLOT);
+  const bool has_exit = HaokeWin::HasSaveStateSlot(m_game_id, HaokeWin::EXIT_SLOT);
+  m_exit_load->setEnabled(has_exit);
+  m_exit_status->setText(has_exit ? HaokeWin::Tr("上次退出 · %1", "Last exit · %1").arg(FormatRelativeTime(exit_path)) :
+      HaokeWin::Tr("暂无独立退出存档，旧版进度请查看第 10 槽", "No exit save yet. Check slot 10 for legacy progress."));
+  m_exit_preview->clear();
+  if (has_exit)
+  {
+    QPixmap image(HaokeWin::GetSaveStateThumbPath(m_game_id, HaokeWin::EXIT_SLOT));
+    if (!image.isNull())
+      m_exit_preview->setPixmap(image.scaled(m_exit_preview->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  }
   // Update Slot 10
   const QString s10_path = HaokeWin::GetSaveStateSlotPath(m_game_id, 10);
-  const bool s10_exists = !s10_path.isEmpty() && QFileInfo::exists(s10_path);
+  const bool s10_exists = HaokeWin::HasSaveStateSlot(m_game_id, 10);
   m_slot10_status->setText(s10_exists ? FormatRelativeTime(s10_path)
-                                      : HaokeWin::Tr("暂无自动/快速存档", "No quick/auto state yet"));
+                                      : HaokeWin::Tr("暂无快捷存档", "No quick save yet"));
   m_slot10_save->setEnabled(m_running);
   m_slot10_load->setEnabled(s10_exists);
   m_slot10_delete->setEnabled(s10_exists);
@@ -260,7 +351,7 @@ void HaokeSaveStatesDialog::RefreshSlots()
     auto& w = m_cards[i];
     const QString state_path = HaokeWin::GetSaveStateSlotPath(m_game_id, slot);
     const QString thumb_path = HaokeWin::GetSaveStateThumbPath(m_game_id, slot);
-    const bool exists = !state_path.isEmpty() && QFileInfo::exists(state_path);
+    const bool exists = HaokeWin::HasSaveStateSlot(m_game_id, slot);
 
     w.time_label->setText(exists ? FormatRelativeTime(state_path) : HaokeWin::Tr("空槽位", "Empty"));
     w.save_btn->setEnabled(m_running);
@@ -272,11 +363,8 @@ void HaokeSaveStatesDialog::RefreshSlots()
       QPixmap px(thumb_path);
       if (!px.isNull())
       {
-        QPixmap scaled = px.scaled(w.thumb_label->size(), Qt::KeepAspectRatioByExpanding,
-                                   Qt::SmoothTransformation);
-        const int x = (scaled.width() - w.thumb_label->width()) / 2;
-        const int y = (scaled.height() - w.thumb_label->height()) / 2;
-        QPixmap cropped = scaled.copy(x, y, w.thumb_label->width(), w.thumb_label->height());
+        const QPixmap scaled = px.scaled(w.thumb_label->size(), Qt::KeepAspectRatio,
+                                         Qt::SmoothTransformation);
         QPixmap rounded(w.thumb_label->size());
         rounded.fill(Qt::transparent);
         QPainter p(&rounded);
@@ -284,7 +372,8 @@ void HaokeSaveStatesDialog::RefreshSlots()
         QPainterPath clip;
         clip.addRoundedRect(rounded.rect(), 10, 10);
         p.setClipPath(clip);
-        p.drawPixmap(0, 0, cropped);
+        p.drawPixmap((rounded.width() - scaled.width()) / 2,
+                     (rounded.height() - scaled.height()) / 2, scaled);
         w.thumb_label->setPixmap(rounded);
         continue;
       }

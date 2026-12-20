@@ -452,7 +452,7 @@ void AnalogStickIndicator::Draw()
 void TiltIndicator::Update(float elapsed_seconds)
 {
   ReshapableInputIndicator::Update(elapsed_seconds);
-  WiimoteEmu::EmulateTilt(&m_motion_state, &m_group, elapsed_seconds);
+  WiimoteEmu::EmulateTilt(&m_motion_state, &m_group, elapsed_seconds, {});
 }
 
 QColor TiltIndicator::GetGateBrushColor() const
@@ -612,7 +612,7 @@ void SwingIndicator::DrawUnderGate(QPainter& p)
 void SwingIndicator::Update(float elapsed_seconds)
 {
   ReshapableInputIndicator::Update(elapsed_seconds);
-  WiimoteEmu::EmulateSwing(&m_motion_state, &m_swing_group, elapsed_seconds);
+  WiimoteEmu::EmulateSwing(&m_motion_state, &m_swing_group, elapsed_seconds, {});
 }
 
 QColor SwingIndicator::GetGateBrushColor() const

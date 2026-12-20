@@ -17,14 +17,14 @@ namespace HaokeWin
 
 // Stage & version identity (QA by default; define HAOKE_WIN_STAGE_FORMAL=1 for formal stage).
 inline constexpr const char* UPSTREAM_VERSION = "2609b";
-inline constexpr int HAOKE_WIN_BUILD = 1;
-inline constexpr std::int64_t HAOKE_WIN_VERSION_CODE = 2609001;
+inline constexpr int HAOKE_WIN_BUILD = 2;
+inline constexpr std::int64_t HAOKE_WIN_VERSION_CODE = 2609002;
 #if defined(HAOKE_WIN_STAGE_FORMAL) && HAOKE_WIN_STAGE_FORMAL
 inline constexpr bool IS_QA_BUILD = false;
-inline constexpr const char* HAOKE_VERSION_STR = "2609b-Haoke.1";
+inline constexpr const char* HAOKE_VERSION_STR = "2609b-Haoke.2";
 #else
 inline constexpr bool IS_QA_BUILD = true;
-inline constexpr const char* HAOKE_VERSION_STR = "2609b-Haoke.1-QA";
+inline constexpr const char* HAOKE_VERSION_STR = "2609b-Haoke.2-QA";
 #endif
 
 inline constexpr const char* HAOKE_SITE_URL = "https://haoke.org";
@@ -77,10 +77,13 @@ bool HasCustomCover(const QString& game_id);
 bool SaveCustomCover(const QString& game_id, const QString& source_image_path);
 bool RemoveCustomCover(const QString& game_id);
 
+// Slot 0 is an internal sentinel for the independent exit save. Never pass it to State::Save/Load.
+inline constexpr int EXIT_SLOT = 0;
 QString GetSaveStateThumbsDir();
 QString GetSaveStateThumbPath(const QString& game_id, int slot);
 QString GetSaveStateSlotPath(const QString& game_id, int slot);
 bool HasSaveStateSlot(const QString& game_id, int slot);
+int GetResumeSlot(const QString& game_id);
 
 bool IsAutoSaveOnExitEnabled();
 void SetAutoSaveOnExitEnabled(bool enabled);

@@ -5,6 +5,7 @@
 #include "InputCommon/ControllerInterface/Touch/InputOverrider.h"
 
 #include <array>
+#include <atomic>
 #include <map>
 #include <optional>
 #include <string>
@@ -34,8 +35,9 @@ namespace
 struct InputState
 {
   ControlState normal_state = 0;
-  ControlState override_state = 0;
-  bool overriding = false;
+  // Touch writes on the UI thread while input is polled at emulation speed.
+  std::atomic<ControlState> override_state{0};
+  std::atomic_bool overriding{false};
 };
 
 using ControlsMap = std::map<std::pair<std::string_view, std::string_view>, ControlID>;
@@ -69,6 +71,10 @@ const ControlsMap s_gcpad_controls_map = {{
 }};
 
 const ControlsMap s_wiimote_controls_map = {{
+    {{"Swing", "X"}, ControlID::WIIMOTE_SWING_X},
+    {{"Swing", "Y"}, ControlID::WIIMOTE_SWING_Y},
+    {{"Tilt", "X"}, ControlID::WIIMOTE_TILT_X},
+    {{"Tilt", "Y"}, ControlID::WIIMOTE_TILT_Y},
     {{WiimoteEmu::Wiimote::BUTTONS_GROUP, WiimoteEmu::Wiimote::A_BUTTON},
      ControlID::WIIMOTE_A_BUTTON},
     {{WiimoteEmu::Wiimote::BUTTONS_GROUP, WiimoteEmu::Wiimote::B_BUTTON},
@@ -97,6 +103,10 @@ const ControlsMap s_wiimote_controls_map = {{
 }};
 
 const ControlsMap s_nunchuk_controls_map = {{
+    {{"Swing", "X"}, ControlID::NUNCHUK_SWING_X},
+    {{"Swing", "Y"}, ControlID::NUNCHUK_SWING_Y},
+    {{"Tilt", "X"}, ControlID::NUNCHUK_TILT_X},
+    {{"Tilt", "Y"}, ControlID::NUNCHUK_TILT_Y},
     {{WiimoteEmu::Nunchuk::BUTTONS_GROUP, WiimoteEmu::Nunchuk::C_BUTTON},
      ControlID::NUNCHUK_C_BUTTON},
     {{WiimoteEmu::Nunchuk::BUTTONS_GROUP, WiimoteEmu::Nunchuk::Z_BUTTON},
@@ -164,13 +174,15 @@ ControllerEmu::InputOverrideFunction GetInputOverrideFunction(const ControlsMap&
 
     const ControlID control = it->second;
     InputState& input_state = state_array[control];
-    if (input_state.normal_state != controller_state)
+    // Motion buttons have an explicit release. Sensor noise must not cancel a
+    // held tilt. Existing sticks/buttons still yield to physical input changes.
+    if (control < ControlID::WIIMOTE_SHAKE_X && input_state.normal_state != controller_state)
     {
       input_state.normal_state = controller_state;
       input_state.overriding = false;
     }
 
-    return input_state.overriding ? std::make_optional(input_state.override_state) : std::nullopt;
+    return input_state.overriding ? std::make_optional(input_state.override_state.load()) : std::nullopt;
   };
 }
 
@@ -229,6 +241,9 @@ void UnregisterWiiInputOverrider(int controller_index)
 
 void SetControlState(int controller_index, ControlID control, double state)
 {
+  if (static_cast<size_t>(controller_index) >= s_state_arrays.size() ||
+      static_cast<size_t>(control) >= ControlID::NUMBER_OF_CONTROLS)
+    return;
   InputState& input_state = s_state_arrays[controller_index][control];
 
   input_state.override_state = state;
@@ -237,6 +252,9 @@ void SetControlState(int controller_index, ControlID control, double state)
 
 void ClearControlState(int controller_index, ControlID control)
 {
+  if (static_cast<size_t>(controller_index) >= s_state_arrays.size() ||
+      static_cast<size_t>(control) >= ControlID::NUMBER_OF_CONTROLS)
+    return;
   InputState& input_state = s_state_arrays[controller_index][control];
 
   input_state.overriding = false;

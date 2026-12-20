@@ -7,16 +7,16 @@ IDI_ICON1               ICON                    "..\\..\\..\\Installer\\DolphinH
 "dolphin"               ICON                    "..\\..\\..\\Installer\\DolphinHaoke.ico"
 
 #if defined(HAOKE_WIN_STAGE_FORMAL) && HAOKE_WIN_STAGE_FORMAL
-#define HAOKE_RC_PRODUCT_VERSION "2609b-Haoke.1"
+#define HAOKE_RC_PRODUCT_VERSION "2609b-Haoke.2"
 #define HAOKE_RC_FILE_DESC "Dolphin Emulator (Haoke Optimized Edition)"
 #else
-#define HAOKE_RC_PRODUCT_VERSION "2609b-Haoke.1-QA"
+#define HAOKE_RC_PRODUCT_VERSION "2609b-Haoke.2-QA"
 #define HAOKE_RC_FILE_DESC "Dolphin Emulator (Haoke QA Edition)"
 #endif
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2609,0,0,1
- PRODUCTVERSION 2609,0,0,1
+ FILEVERSION 2609,0,0,2
+ PRODUCTVERSION 2609,0,0,2
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32

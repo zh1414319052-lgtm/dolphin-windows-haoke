@@ -15,15 +15,16 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 
-#include <array>
-#include <cstdint>
-#include <vector>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QEventLoop>
+#include <QPlainTextEdit>
+#include <QProgressDialog>
+#include <QThread>
+#include <memory>
 
-#include <mz.h>
-#include <mz_strm.h>
-#include <mz_zip.h>
-#include <mz_zip_rw.h>
-
+#include "DolphinQt/Haoke/HaokeTransfer.h"
 #include "Common/FileUtil.h"
 #include "Common/ScopeGuard.h"
 #include "Core/Core.h"
@@ -33,57 +34,11 @@
 #include "DolphinQt/QtUtils/DolphinFileDialog.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 
-namespace
-{
-// Only user-value directories are backed up; caches, shaders, dumps & logs are always skipped.
-// Directory layout matches Android HaokeBackupHelper for cross-device PC <-> Android compatibility.
-constexpr std::array<const char*, 6> kBackupTopDirs = {
-    "Config", "GC", "Wii/title", "StateSaves", "GameSettings", "HaokeCovers",
-};
-
-constexpr qint64 kMaxSingleExtractedBytes = 128LL * 1024 * 1024;  // 128 MB per entry
-constexpr qint64 kMaxTotalExtractedBytes = 512LL * 1024 * 1024;   // 512 MB total safety cap
-}  // namespace
-
 bool HaokeBackupDialog::IsSafeRelativeZipEntry(const QString& entry_name, QString& out_clean_rel)
 {
-  QString norm = entry_name;
-  norm.replace(QLatin1Char('\\'), QLatin1Char('/'));
-  while (norm.startsWith(QStringLiteral("./")))
-    norm = norm.mid(2);
-
-  if (norm.isEmpty() || norm.startsWith(QLatin1Char('/')) || norm.contains(QLatin1Char(':')))
+  if (!HaokeTransfer::IsAllowed(entry_name))
     return false;
-
-  const QStringList parts = norm.split(QLatin1Char('/'), Qt::KeepEmptyParts);
-  QStringList clean_parts;
-  for (const QString& part : parts)
-  {
-    if (part.isEmpty() || part == QStringLiteral("."))
-      continue;
-    if (part == QStringLiteral(".."))
-      return false;
-    clean_parts.append(part);
-  }
-  if (clean_parts.isEmpty())
-    return false;
-
-  // Enforce allowlist of top-level directories so a foreign archive cannot drop stray executables.
-  const QString joined = clean_parts.join(QLatin1Char('/'));
-  bool allowed = false;
-  for (const char* prefix_c : kBackupTopDirs)
-  {
-    const QString prefix = QString::fromLatin1(prefix_c);
-    if (joined == prefix || joined.startsWith(prefix + QLatin1Char('/')))
-    {
-      allowed = true;
-      break;
-    }
-  }
-  if (!allowed)
-    return false;
-
-  out_clean_rel = joined;
+  out_clean_rel = entry_name;
   return true;
 }
 
@@ -113,10 +68,10 @@ HaokeBackupDialog::HaokeBackupDialog(QWidget* parent) : QDialog(parent)
       HaokeWin::Tr(
           "仅备份核心用户数据：Config（配置）、GC / Wii/title（记忆卡与主机存档）、"
           "StateSaves（即时存档与缩略图）、GameSettings（金手指与单游戏配置）、HaokeCovers（自定义封面）。\n"
-          "自动跳过体积庞大的 Cache / Shaders / Dump / Logs 缓存，恢复时执行严格 Zip Slip 路径安全校验。",
+          "恢复前可预览槽位和冲突，默认保留本机配置。单文件上限 128 MB，合计上限 512 MB。",
           "Backs up only Config, GC / Wii/title saves, StateSaves (with thumbnails), GameSettings "
-          "(cheats & per-game INI), and HaokeCovers. Automatically skips bulky Cache / Shaders / "
-          "Dump / Logs and validates every entry against Zip Slip path traversal before restore."),
+          "(cheats & per-game INI), and HaokeCovers. Review slots and conflicts before restore. "
+          "Local settings are kept by default. Limits are 128 MB per file and 512 MB total."),
       info_card);
   m_summary->setWordWrap(true);
 
@@ -162,226 +117,229 @@ HaokeBackupDialog::HaokeBackupDialog(QWidget* parent) : QDialog(parent)
 
 void HaokeBackupDialog::AppendLog(const QString& line)
 {
-  m_log->append(line);
+  m_log->append(line.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")));
 }
+
+
+namespace
+{
+using namespace HaokeTransfer;
+using HaokeWin::Tr;
+template <typename F>
+Result TransferTask(QWidget* parent, const QString& text, F operation)
+{
+  std::atomic_bool cancelled = false;
+  Result result;
+  QEventLoop loop;
+  QProgressDialog progress(text, Tr("取消", "Cancel"), 0, 0, parent);
+  progress.setWindowModality(Qt::WindowModal);
+  progress.setMinimumDuration(0);
+  progress.setAutoClose(false);
+  QObject::connect(&progress, &QProgressDialog::canceled, &loop, [&] { cancelled.store(true); });
+  std::unique_ptr<QThread> worker(QThread::create([&] { result = operation(&cancelled); }));
+  QObject::connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit, Qt::QueuedConnection);
+  worker->start();
+  progress.show();
+  loop.exec();
+  worker->wait();
+  progress.reset();
+  return result;
+}
+
+QString ErrorText(const Result& result)
+{
+  QString text;
+  switch (result.error)
+  {
+  case Error::Cancelled:
+    text = Tr("已取消，未提交任何文件。", "Cancelled. No files were committed.");
+    break;
+  case Error::Empty:
+    text = Tr("没有符合条件的文件。", "No matching files.");
+    break;
+  case Error::Limit:
+    text = Tr("超过精简备份上限。单个文件最多 128 MB，合计最多 512 MB。",
+              "Compact backup limits are 128 MB per file and 512 MB in total.");
+    break;
+  case Error::Recovery:
+    text = Tr("上次写入未完成。请解除文件占用并重新启动，保留临时恢复目录。",
+              "Recovery pending. Release locked files and restart. Keep the staging folder.");
+    break;
+  case Error::State:
+    text = Tr("即时档的游戏编号或格式不兼容。已停止恢复。",
+              "A state has an incompatible game ID or format. Restore stopped.");
+    break;
+  case Error::Changed:
+    text = Tr("压缩包或目标文件已变化，请重新预览。", "Files changed. Review the backup again.");
+    break;
+  case Error::Locked:
+    text = Tr("文件正在使用或无法替换，请关闭占用程序后重试。",
+              "A file is in use or cannot be replaced. Close other applications and retry.");
+    break;
+  case Error::Write:
+    text = Tr("无法写入，请检查剩余空间和文件权限。",
+              "Write failed. Check disk space and permissions.");
+    break;
+  case Error::Read:
+    text = Tr("文件读取或校验失败。请确认文件完整且未被占用。",
+              "Read or checksum failed. Check for damaged or locked files.");
+    break;
+  default:
+    text = Tr("压缩包格式或文件路径无效。", "Invalid archive or file path.");
+    break;
+  }
+  if (!result.file.isEmpty())
+    text += QStringLiteral("\n") + result.file.left(180);
+  return text;
+}
+
+bool ChooseTransfer(QWidget* parent, const QString& user, const Index& index, Options* options, Plan* plan)
+{
+  QDialog review(parent);
+  review.setWindowTitle(Tr("选择要恢复的内容", "Choose what to restore"));
+  review.setMinimumWidth(490);
+  auto* layout = new QVBoxLayout(&review);
+  layout->setSpacing(10);
+  auto* source = new QComboBox(&review);
+  source->addItem(Tr("旧版备份，请选择来源设备…", "Legacy ZIP. Select the source device…"), 0);
+  source->addItem(Tr("安卓（第 1 槽为 .s00）", "Android (slot 1 is .s00)"), 1);
+  source->addItem(Tr("Windows（第 1 槽为 .s01）", "Windows (slot 1 is .s01)"), 2);
+  source->setCurrentIndex(static_cast<int>(index.origin));
+  source->setEnabled(index.origin == Origin::Unknown);
+  layout->addWidget(source);
+  auto* tip = new QLabel(Tr("默认迁移游戏进度和手动存档，保留本机同名文件。即时档需进游戏验证兼容性。旧版第 10 槽按快捷存档处理。",
+                             "Game saves and manual slots are included. Existing files are kept by default. "
+                             "Verify states in-game. Legacy slot 10 is treated as a quick save."), &review);
+  tip->setWordWrap(true);
+  layout->addWidget(tip);
+  auto check = [&](const QString& text, bool checked) {
+    auto* widget = new QCheckBox(text, &review);
+    widget->setChecked(checked);
+    layout->addWidget(widget);
+    return widget;
+  };
+  auto* quick = check(Tr("快捷存档（第 10 槽）", "Quick slot 10"), true);
+  auto* automatic = check(Tr("退出自动存档", "Exit saves"), true);
+  auto* covers = check(Tr("自定义封面", "Custom covers"), false);
+  auto* config = check(Tr("配置、手柄映射与金手指", "Settings, controller mappings and cheats"), false);
+  auto* replace = check(Tr("覆盖本机同名文件", "Replace files with the same name"), false);
+  auto* summary = new QLabel(&review);
+  summary->setTextFormat(Qt::PlainText);
+  layout->addWidget(summary);
+  auto* mappings = new QPlainTextEdit(&review);
+  mappings->setReadOnly(true);
+  mappings->setMaximumHeight(120);
+  layout->addWidget(mappings);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &review);
+  auto* ok = buttons->button(QDialogButtonBox::Ok);
+  ok->setText(Tr("恢复所选文件", "Restore selected files"));
+  buttons->button(QDialogButtonBox::Cancel)->setText(Tr("取消", "Cancel"));
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &review, &QDialog::accept);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &review, &QDialog::reject);
+  layout->addWidget(buttons);
+  const auto refresh = [&] {
+    *options = {static_cast<Origin>(source->currentIndex()), replace->isChecked(),
+                config->isChecked(), covers->isChecked(), quick->isChecked(), automatic->isChecked()};
+    ok->setEnabled(false);
+    mappings->clear();
+    summary->clear();
+    if (options->source == Origin::Unknown)
+      return;
+    const auto result = Review(user, index, *options, plan);
+    if (!result.Ok())
+    {
+      summary->setText(ErrorText(result));
+      return;
+    }
+    summary->setText(Tr("将写入 %1 项，同名 %2 项，跳过 %3 项", "%1 selected · %2 conflicts · %3 skipped")
+                         .arg(plan->items.size()).arg(plan->conflicts).arg(plan->skipped));
+    QStringList sample;
+    for (const auto& entry : plan->items)
+    {
+      if (sample.size() >= 100)
+        break;
+      sample << (entry.source == entry.target ? entry.target :
+                   entry.source + QStringLiteral(" → ") + entry.target);
+    }
+    mappings->setPlainText(sample.join(QLatin1Char('\n')));
+    ok->setEnabled(!plan->items.isEmpty());
+  };
+  QObject::connect(source, &QComboBox::currentIndexChanged, &review, refresh);
+  for (auto* c : {replace, config, covers, quick, automatic})
+    QObject::connect(c, &QCheckBox::toggled, &review, refresh);
+  refresh();
+  return review.exec() == QDialog::Accepted && !plan->items.isEmpty();
+}
+}  // namespace
 
 void HaokeBackupDialog::OnExportBackup()
 {
-  const QString default_name = QStringLiteral("Dolphin_Haoke_Backup_%1.zip")
-                                   .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmm")));
-  const QString zip_path = DolphinFileDialog::getSaveFileName(
-      this, HaokeWin::Tr("保存精简备份 ZIP", "Save Compact Backup ZIP"), default_name,
-      QStringLiteral("ZIP (*.zip)"));
-  if (zip_path.isEmpty())
-    return;
-
-  const QString user_root = QDir::cleanPath(QString::fromStdString(File::GetUserPath(D_USER_IDX)));
-  QDir root_dir(user_root);
-
-  struct FileEntry
+  if (!Core::IsUninitialized(Core::System::GetInstance()))
   {
-    QString abs_path;
-    QString rel_zip_path;
-    qint64 size = 0;
-  };
-  std::vector<FileEntry> files;
-  qint64 total_bytes = 0;
-
-  for (const char* rel_dir_c : kBackupTopDirs)
-  {
-    const QString rel_dir = QString::fromLatin1(rel_dir_c);
-    const QString abs_dir = root_dir.filePath(rel_dir);
-    if (!QFileInfo::exists(abs_dir))
-      continue;
-
-    QDirIterator it(abs_dir, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-    while (it.hasNext())
-    {
-      const QString file_abs = it.next();
-      const QFileInfo fi(file_abs);
-      const QString rel = QDir::cleanPath(root_dir.relativeFilePath(file_abs)).replace(QLatin1Char('\\'), QLatin1Char('/'));
-      files.push_back({file_abs, rel, fi.size()});
-      total_bytes += fi.size();
-    }
-  }
-
-  if (files.empty())
-  {
-    ModalMessageBox::information(
-        this, HaokeWin::Tr("无可备份内容", "Nothing to Back Up"),
-        HaokeWin::Tr("当前数据目录内尚无配置、存档或自定义封面文件。",
-                     "No config, saves, or custom covers exist in the current user directory yet."));
+    ModalMessageBox::warning(this, Tr("停止游戏", "Stop emulation"),
+                             Tr("请先停止游戏再导出。", "Stop the game before exporting."));
     return;
   }
-
-  void* writer = mz_zip_writer_create();
-  if (!writer)
+  const QString name = QStringLiteral("Dolphin_Haoke_Windows_%1.zip")
+                           .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmm")));
+  const auto zip = DolphinFileDialog::getSaveFileName(
+      this, Tr("保存精简备份", "Export compact backup"), name, QStringLiteral("ZIP (*.zip)"));
+  if (zip.isEmpty())
     return;
-  Common::ScopeGuard writer_guard([&] { mz_zip_writer_delete(&writer); });
-  mz_zip_writer_set_compress_method(writer, MZ_COMPRESS_METHOD_DEFLATE);
-  mz_zip_writer_set_compress_level(writer, MZ_COMPRESS_LEVEL_DEFAULT);
-
-  const std::string zip_utf8 = zip_path.toStdString();
-  if (mz_zip_writer_open_file(writer, zip_utf8.c_str(), 0, 0) != MZ_OK)
+  const auto user = QString::fromStdString(File::GetUserPath(D_USER_IDX));
+  const auto r = TransferTask(this, Tr("正在导出并回读校验…", "Exporting and verifying…"),
+                              [&](Cancel c) { return Export(user, zip, c); });
+  if (!r.Ok())
   {
-    ModalMessageBox::critical(this, HaokeWin::Tr("导出失败", "Export Failed"),
-                              HaokeWin::Tr("无法创建目标 ZIP 文件：%1", "Cannot create ZIP file: %1").arg(zip_path));
+    AppendLog(ErrorText(r));
+    ModalMessageBox::warning(this, Tr("未完成导出", "Export incomplete"), ErrorText(r));
     return;
   }
-  Common::ScopeGuard close_guard([&] { mz_zip_writer_close(writer); });
-
-  int ok_count = 0;
-  for (const auto& entry : files)
-  {
-    const std::string src_utf8 = entry.abs_path.toStdString();
-    const std::string name_utf8 = entry.rel_zip_path.toStdString();
-    if (mz_zip_writer_add_file(writer, src_utf8.c_str(), name_utf8.c_str()) == MZ_OK)
-      ++ok_count;
-  }
-
-  AppendLog(HaokeWin::Tr("✓ 导出完成：%1 个文件（原始约 %2 KB）→ %3",
-                         "✓ Exported %1 files (~%2 KB raw) -> %3")
-                .arg(ok_count)
-                .arg((total_bytes + 1023) / 1024)
-                .arg(QDir::toNativeSeparators(zip_path)));
-  ModalMessageBox::information(
-      this, HaokeWin::Tr("备份完成", "Backup Complete"),
-      HaokeWin::Tr("已成功导出 %1 个存档与配置文件至：\n%2", "Exported %1 files to:\n%2")
-          .arg(ok_count)
-          .arg(QDir::toNativeSeparators(zip_path)));
+  const auto text = Tr("已校验并导出 %1 个文件。\n%2", "Verified and exported %1 files.\n%2")
+                        .arg(r.written).arg(zip);
+  AppendLog(text);
+  ModalMessageBox::information(this, Tr("导出完成", "Export complete"), text);
 }
 
 void HaokeBackupDialog::OnImportBackup()
 {
   if (!Core::IsUninitialized(Core::System::GetInstance()))
   {
-    ModalMessageBox::warning(
-        this, HaokeWin::Tr("请先停止当前游戏", "Stop Emulation First"),
-        HaokeWin::Tr("请先停止正在运行的游戏，再执行存档与配置恢复。",
-                     "Please stop the running game before restoring saves and settings."));
+    ModalMessageBox::warning(this, Tr("停止游戏", "Stop emulation"),
+                             Tr("请先停止游戏再恢复。", "Stop the game before restoring."));
     return;
   }
-
-  const QString zip_path = DolphinFileDialog::getOpenFileName(
-      this, HaokeWin::Tr("选择精简备份 ZIP", "Select Compact Backup ZIP"), QString(),
-      QStringLiteral("ZIP (*.zip)"));
-  if (zip_path.isEmpty())
+  const auto zip = DolphinFileDialog::getOpenFileName(
+      this, Tr("选择精简备份", "Open compact backup"), QString(), QStringLiteral("ZIP (*.zip)"));
+  if (zip.isEmpty())
     return;
-
-  void* reader = mz_zip_reader_create();
-  if (!reader)
-    return;
-  Common::ScopeGuard reader_guard([&] { mz_zip_reader_delete(&reader); });
-
-  const std::string zip_utf8 = zip_path.toStdString();
-  if (mz_zip_reader_open_file(reader, zip_utf8.c_str()) != MZ_OK)
+  const auto user = QString::fromStdString(File::GetUserPath(D_USER_IDX));
+  Index index;
+  auto r = TransferTask(this, Tr("正在校验压缩包…", "Checking the archive…"),
+                        [&](Cancel c) { return Inspect(zip, &index, c); });
+  if (r.Ok())
   {
-    ModalMessageBox::critical(this, HaokeWin::Tr("无法打开备份", "Cannot Open Backup"),
-                              HaokeWin::Tr("该文件不是有效的 ZIP 压缩包。", "Selected file is not a valid ZIP archive."));
+    Options options;
+    Plan plan;
+    if (!ChooseTransfer(this, user, index, &options, &plan))
+      return;
+    if (!Core::IsUninitialized(Core::System::GetInstance()))
+      return;
+    r = TransferTask(this, Tr("正在暂存并恢复…", "Staging and restoring…"),
+                     [&](Cancel c) { return Restore(user, zip, index, options, plan, c); });
+  }
+  if (!r.Ok())
+  {
+    auto message = ErrorText(r);
+    if (r.error != Error::Recovery)
+      message.prepend(Tr("写入 0 项。", "0 files committed. "));
+    AppendLog(message);
+    ModalMessageBox::warning(this, Tr("未完成恢复", "Restore incomplete"), message);
     return;
   }
-  Common::ScopeGuard close_guard([&] { mz_zip_reader_close(reader); });
-
-  // Pass 1: validate every single entry (Zip Slip & size safety) before touching disk.
-  int valid_entries = 0;
-  int skipped_entries = 0;
-  qint64 total_uncompressed = 0;
-  if (mz_zip_reader_goto_first_entry(reader) == MZ_OK)
-  {
-    do
-    {
-      mz_zip_file* info = nullptr;
-      if (mz_zip_reader_entry_get_info(reader, &info) != MZ_OK || !info || !info->filename)
-        continue;
-      if (mz_zip_reader_entry_is_dir(reader) == MZ_OK)
-        continue;
-
-      const QString raw_name = QString::fromUtf8(info->filename);
-      QString clean_rel;
-      if (!IsSafeRelativeZipEntry(raw_name, clean_rel))
-      {
-        ++skipped_entries;
-        continue;
-      }
-      if (info->uncompressed_size < 0 || info->uncompressed_size > kMaxSingleExtractedBytes)
-      {
-        ModalMessageBox::critical(
-            this, HaokeWin::Tr("安全校验拦截", "Security Check Blocked"),
-            HaokeWin::Tr("压缩包内包含超限单文件（%1），已中止恢复。",
-                         "Archive contains an oversized entry (%1); restore aborted.")
-                .arg(raw_name));
-        return;
-      }
-      total_uncompressed += info->uncompressed_size;
-      if (total_uncompressed > kMaxTotalExtractedBytes)
-      {
-        ModalMessageBox::critical(
-            this, HaokeWin::Tr("安全校验拦截", "Security Check Blocked"),
-            HaokeWin::Tr("压缩包总解压体积超过 512 MB 安全上限，已中止恢复。",
-                         "Total uncompressed size exceeds the 512 MB safety cap; restore aborted."));
-        return;
-      }
-      ++valid_entries;
-    } while (mz_zip_reader_goto_next_entry(reader) == MZ_OK);
-  }
-
-  if (valid_entries == 0)
-  {
-    ModalMessageBox::warning(
-        this, HaokeWin::Tr("未发现可恢复文件", "No Valid Entries"),
-        HaokeWin::Tr("此 ZIP 中未找到 Config / GC / Wii/title / StateSaves / GameSettings / HaokeCovers 数据。",
-                     "No restorable Config/GC/Wii/StateSaves/GameSettings/HaokeCovers entries found."));
-    return;
-  }
-
-  if (ModalMessageBox::question(
-          this, HaokeWin::Tr("确认安全合并恢复", "Confirm Safe Merge Restore"),
-          HaokeWin::Tr("将合并恢复 %1 个文件（跳过 %2 个无关或越界条目）到当前浩科数据目录，已有同名存档将被覆盖。是否继续？",
-                       "Merge-restore %1 validated files (%2 skipped) into the current Haoke data folder? Existing files with identical paths will be overwritten.")
-              .arg(valid_entries)
-              .arg(skipped_entries)) != QMessageBox::Yes)
-  {
-    return;
-  }
-
-  // Pass 2: extract validated entries safely into canonicalized user directory.
-  const QString user_root = QDir::cleanPath(QString::fromStdString(File::GetUserPath(D_USER_IDX)));
-  const QString user_root_prefix = user_root + QLatin1Char('/');
-
-  int restored_count = 0;
-  if (mz_zip_reader_goto_first_entry(reader) == MZ_OK)
-  {
-    do
-    {
-      mz_zip_file* info = nullptr;
-      if (mz_zip_reader_entry_get_info(reader, &info) != MZ_OK || !info || !info->filename)
-        continue;
-      if (mz_zip_reader_entry_is_dir(reader) == MZ_OK)
-        continue;
-
-      const QString raw_name = QString::fromUtf8(info->filename);
-      QString clean_rel;
-      if (!IsSafeRelativeZipEntry(raw_name, clean_rel))
-        continue;
-
-      const QString dest_path = QDir::cleanPath(user_root_prefix + clean_rel);
-      if (!dest_path.startsWith(user_root_prefix, Qt::CaseInsensitive))
-        continue;
-
-      QDir().mkpath(QFileInfo(dest_path).absolutePath());
-      const std::string dest_utf8 = dest_path.toStdString();
-      if (mz_zip_reader_entry_save_file(reader, dest_utf8.c_str()) == MZ_OK)
-        ++restored_count;
-    } while (mz_zip_reader_goto_next_entry(reader) == MZ_OK);
-  }
-
-  AppendLog(HaokeWin::Tr("✓ 安全合并恢复完成：共还原 %1 个文件（跳过 %2 项），建议重启模拟器使全部配置生效。",
-                         "✓ Safe merge-restore complete: %1 files restored (%2 skipped). Restart recommended for all settings.")
-                .arg(restored_count)
-                .arg(skipped_entries));
-  ModalMessageBox::information(
-      this, HaokeWin::Tr("恢复完成", "Restore Complete"),
-      HaokeWin::Tr("已成功恢复 %1 个文件！建议重启海豚模拟器以刷新全部配置与封面。",
-                   "Restored %1 files! Restart Dolphin Emulator to reload all settings and covers.")
-          .arg(restored_count));
+  const auto text = Tr("已恢复 %1 项，跳过 %2 项。请重新启动模拟器以刷新配置和封面。",
+                       "Restored %1 files, skipped %2. Restart Dolphin to refresh settings and covers.")
+                        .arg(r.written).arg(r.skipped);
+  AppendLog(text);
+  ModalMessageBox::information(this, Tr("恢复完成", "Restore complete"), text);
 }

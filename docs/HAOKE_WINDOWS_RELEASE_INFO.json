@@ -1,20 +1,39 @@
 {
   "platform": "Windows",
   "arch": "x64",
-  "versionName": "2609b-Haoke.1",
-  "versionCode": 2609001,
+  "versionName": "2609b-Haoke.2",
+  "versionCode": 2609002,
   "upstream": "https://github.com/dolphin-emu/dolphin",
   "upstreamVersion": "2609b",
   "upstreamCommit": "3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3",
   "softwareId": "bb2c161d7f24a99c",
   "applicationId": "org.dolphinemu.dolphinemu.haoke",
   "publicDownloadPage": "https://www.haoke.org/software/bb2c161d7f24a99c",
-  "installerFile": "海豚模拟器_2609b-Haoke.1_Windows_x64_Setup.exe",
-  "installerBytes": 27905096,
-  "installerSha256": "581f9c12a7f3a05101b2c3b38804fa40cabf303991ec68405141cadb1fa0938c",
-  "innerExeBytes": 22811808,
-  "innerExeSha256": "553a66d2e5cbe318d49e54e077f77bbf162b625c1032a32d1f1aa7898b9b17a9",
+  "installerFile": "海豚模拟器_2609b-Haoke.2_Windows_x64_Setup.exe",
+  "installerBytes": 28004656,
+  "installerSha256": "0d38d97161bcbb5d3bedfd1a0f1be34cc6945d0864bec81fabc0f5df2d0ba14c",
+  "innerExeBytes": 22908040,
+  "innerExeSha256": "42a67222823005fc3f755a5e61260d302a96da09f956fbe90348fef44b8ddd7f",
   "authenticodePublisher": "CN=Haoke Tools (Dolphin Emulator Optimized)",
   "authenticodeCertificateSha256": "e18d24158661fce7b2dab6ec2d5c267e73dd08d3734ad01d8463420ca2a190fb",
-  "license": "GPL-2.0-or-later (aggregate GPL-3.0-compatible) + Noto Sans SC (SIL OFL 1.1)"
+  "license": "GPL-2.0-or-later (aggregate GPL-3.0-compatible) + Noto Sans SC (SIL OFL 1.1)",
+  "modifiedOn": "2026-12-20",
+  "sourceBranch": "haoke-windows",
+  "sourceTag": "2609b-Haoke.2",
+  "sourceRepository": "https://github.com/zh1414319052-lgtm/dolphin-windows-haoke",
+  "distribution": "Corresponding source only. No game files, installer binaries or signing keys.",
+  "changesInThisRelease": [
+    "Preview, cancel or recover staged ZIP imports. Preserve local folders and device settings. Map state slots and their previews when switching platforms.",
+    "Manual slots 1–6 use Android .s00–.s05 and Windows .s01–.s06. Quick slot 10 uses .s09 and .s10. Both use .haoke_auto.sav for a separate exit save.",
+    "Confirm slot changes, capture new thumbnails from the game renderer and restore the previous emulation speed after fast-forward.",
+    "Inspect raw controller input, access Wii presets, search a library and follow the matching source and license links from About."
+  ],
+  "verification": {
+    "transferTestsPassed": 16,
+    "updateTestsPassedWithOfflineFixtures": 31,
+    "runtime": "Windows 11 x64. Wizard, shortcut, upgrade from Haoke.1, isolated profile, Direct3D 11 homebrew state load and uninstall."
+  },
+  "authenticodeSelfSigned": true,
+  "authenticodeTimestamp": "RFC 3161 SHA-256",
+  "minOS": "Windows 10 1903 x64"
 }

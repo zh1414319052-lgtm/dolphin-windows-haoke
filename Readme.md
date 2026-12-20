@@ -1,86 +1,101 @@
-# 海豚模拟器（Dolphin Emulator）Windows 浩科优化版 · Corresponding GPL Source
+# 海豚模拟器 · Windows x64 浩科优化版 2609b-Haoke.2
 
-> **正式版公开下载入口 / Official Download Page**: [浩科工具站 · 海豚模拟器详情页](https://www.haoke.org/software/bb2c161d7f24a99c)
->
-> 本仓库是 **海豚模拟器 Windows x64 浩科优化版 `2609b-Haoke.1`** 的完整 GPL-2.0-or-later 对应源码仓库，基于上游 [Dolphin Emulator](https://github.com/dolphin-emu/dolphin) `2609b`（提交 `3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3`）构建。  
-> Android 浩科优化版对应源码见独立仓库：[dolphin-android-haoke](https://github.com/zh1414319052-lgtm/dolphin-android-haoke)。
+[浩科工具站软件详情与下载 / Download page](https://www.haoke.org/software/bb2c161d7f24a99c) · [本版源码 / Tagged source](https://github.com/zh1414319052-lgtm/dolphin-windows-haoke/tree/2609b-Haoke.2) · [上游 Dolphin 2609b](https://github.com/dolphin-emu/dolphin/tree/3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3)
 
----
+这是基于 Dolphin Emulator 的社区修改版，由 Dolphin 项目贡献者与浩科版维护者分别维护。此处发布对应源码和构建说明。安装包上架时间以软件详情页为准，游戏文件由使用者合法自备。
 
-## 中文说明
+Community edition based on [Dolphin Emulator](https://dolphin-emu.org/). This repository contains source and build instructions. Installer availability is managed separately. Bring your own legally obtained games.
 
-### 当前正式版本信息（`2609b-Haoke.1`）
+| 项目 / Item | 内容 / Value |
+| --- | --- |
+| 版本 / Version | `2609b-Haoke.2` · 2609002 · 2026-12-20 |
+| 系统 / Platform | Windows 10 1903+ / Windows 11, x64 |
+| 程序 / Package | `海豚模拟器_2609b-Haoke.2_Windows_x64_Setup.exe` |
+| 大小 / Size | 28,004,656 bytes (26.71 MiB) |
+| SHA-256 | `0d38d97161bcbb5d3bedfd1a0f1be34cc6945d0864bec81fabc0f5df2d0ba14c` |
+| 签名 / Signature | Authenticode SHA-256 · self-signed · RFC 3161 timestamp |
+| 证书指纹 / Certificate SHA-256 | `e18d24158661fce7b2dab6ec2d5c267e73dd08d3734ad01d8463420ca2a190fb` |
+| 主程序 / Inner Dolphin.exe | 22,908,040 bytes (21.85 MiB) |
+| Dolphin.exe SHA-256 | `42a67222823005fc3f755a5e61260d302a96da09f956fbe90348fef44b8ddd7f` |
 
-- **上游项目**：Dolphin Emulator（[https://dolphin-emu.org/](https://dolphin-emu.org/) / [https://github.com/dolphin-emu/dolphin](https://github.com/dolphin-emu/dolphin)）
-- **上游版本**：`2609b`（`3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3`，保留上游修订哈希以兼容联机）
-- **浩科版本**：`2609b-Haoke.1`（`versionCode = 2609001`）
-- **适用系统与架构**：Windows 10 1903 (`10.0.18362`) 及以上，64 位 (`x64`)；支持 D3D11 / D3D12 / Vulkan / OpenGL 图形后端
-- **正式安装包**：`海豚模拟器_2609b-Haoke.1_Windows_x64_Setup.exe`（Inno Setup 6 向导安装器，内置 Qt 6.8.3 与 VC++ 14.44 x64 运行库，下载入口见 [浩科工具站详情页](https://www.haoke.org/software/bb2c161d7f24a99c)）
-  - 安装包大小：`27,905,096` 字节（约 `26.61 MB`）
-  - 安装包 SHA-256：`581f9c12a7f3a05101b2c3b38804fa40cabf303991ec68405141cadb1fa0938c`
-  - 内层 `Dolphin.exe` 大小：`22,811,808` 字节，SHA-256：`553a66d2e5cbe318d49e54e077f77bbf162b625c1032a32d1f1aa7898b9b17a9`
-- **代码签名身份**：Authenticode SHA-256（带 DigiCert RFC3161 时间戳），发布者 `CN=Haoke Tools (Dolphin Emulator Optimized)`，证书 DER SHA-256 `e18d24158661fce7b2dab6ec2d5c267e73dd08d3734ad01d8463420ca2a190fb`
-- **安全共存与数据隔离**：独立 `AppId` 与安装目录，数据默认保存于 `%APPDATA%/Dolphin Emulator Haoke/`，**绝不覆盖官方原版 Dolphin 配置与存档**；同身份覆盖升级与默认卸载均保留用户个人数据。
+## Haoke.2 更新
 
-### Windows 浩科优化版核心功能（全面对齐安卓浩科版）
+- **双端迁移**。导入前可预览文件、选择类别并检查重名项。恢复可取消，写入失败时回滚。换设备后保留本机游戏目录和设备相关设置。
+- **存档**。第 10 槽和退出自动保存独立。覆盖或读取前显示时间和可用的预览图。新预览直接从游戏渲染画面获取。旧存档已有的缩略图保持原样。
+- **控制与速度**。在 Wii 预设菜单查看手柄原始输入和端口。关闭快进会回到开启前的模拟速度。
+- **版本和帮助**。游戏窗口显示浩科版本，同时保留图形后端和运行信息。关于页可打开当前版本源码及许可证。保留双语游戏库、搜索、主题、Wii 预设、金手指导入和签名更新提示。
 
-1. **严格系统首选语言 + 中英文显示名 + 中文游戏名**
-   - 仅按 Windows 首选第一语言决定简中或英文（任何 `zh*` 简繁变体统一简体中文与「海豚模拟器」；英文及非中文首选严格英文与 `Dolphin Emulator`，修复原版被次选语言列表带偏的问题）。
-   - 中文界面下自动优先显示简体中文 GameTDB 游戏标题；默认开启状态存档与子文件夹 ISO 扫描。
-2. **方案 C 2.5D 桌面双主题 + 商免字体 + 2.5D 高分图标**
-   - 随包内嵌并加载可商用字体 **Noto Sans SC（SIL OFL 1.1）**；
-   - 支持「跟随系统 / 陶瓷浅色 / 钛灰深色」一键切换，默认封面网格收藏台视图，重做空库首次引导卡片与本地化「关于」页（保留上游归属，提供浩科工具站与手动更新检查入口）。
-3. **2.5D 主机收藏台顶部栏（`HaokeConsoleBar`）**
-   - 带计数的平台筛选胶囊（`全部 / GameCube / Wii / WiiWare`）、库状态筛选（`全部库 / ★收藏 / 最近`）、常驻实时搜索、「▶ 继续存档 / 继续上次游戏」一键继续按钮、网格/列表切换与右键自定义封面（`HaokeCovers`）。
-4. **紧凑顶部快捷控制条（`HaokeQuickBar`）+ 6 槽可视化存档墙 + 退出自动存档**
-   - 一站集成：`💾 存档墙`、`存(N)`、`读(N)`、`⚡ 加速`（`1.5x / 2x / 3x / MAX` 四档下拉）、`🎬 画质 1x / 2x / 3x`、`🎮 Wii 一键预设`、`📳 摇晃(快捷键)`、`📊 FPS`、`📦 备份`、`📜 金手指`。
-   - 2×3 6 槽实景缩略图存档卡片墙 + 槽位 10 退出自动存档（退出时同步等写盘任务锁释放不丢进度）；支持未启动游戏时直接点击卡片冷启动并读档。
-5. **Wii 一键控制预设 + 原生 200Hz 摇晃引擎与全局键盘/手柄热键**
-   - 支持一键热切换 **横握遥控器 / 直握遥控器 / 双节棍组合 / 经典手柄**（实时写入 `WiimoteNew.ini` 并生效，**不覆盖已有手柄映射**），内置「恢复推荐键鼠默认键位」（含经典手柄键鼠默认方案）。
-   - 复用 Dolphin 原生 `InputOverrider` 驱动 Wiimote 1 与 `Nunchuk` 200Hz 往复正弦摇晃引擎，并在原生热键管理器（`选项 → 热键设置 → Wii → Wii 摇晃（马力欧银河旋转）`）新增全局热键（默认 `R` 键，可自由改绑为任意键盘或手柄按键；按住持续摇晃、轻点保底 320ms 脉冲，适配《超级马力欧银河》旋转）。
-6. **精简存档与配置 ZIP 备份/恢复 + 中文金手指一键导入**
-   - 基于 `minizip-ng` 打包 `Config / GC / Wii/title / StateSaves / GameSettings / HaokeCovers`（跳过缓存与着色器，与安卓浩科版备份结构互通，带双 Pass Zip Slip 防护与体积上限校验）。
-   - 支持 `.txt / .ini` 文件或剪贴板导入中文金手指（自动识别 UTF-8 / GB18030 / GBK 与 Gecko / ActionReplay 格式，去重写进 `GameSettings/<GameID>.ini`）。
-7. **Haoke Windows v2 Ed25519 签名版本更新通知**
-   - 纯本地 C++20 + 内置 `Externals/ed25519` + Windows 原生 `WinHTTP`（强制 HTTPS、禁止 3xx 重定向、无 Cookie/凭据、12 秒超时与大小上限），使用固定受信 Ed25519 公钥 `haoke-updates-000ef7a45a5a58d5` 对原始 payload 字节验签；支持空闲前台静默检查、防抖与有限重试、「忽略此版本 / 稍后提醒 / 浏览器打开浩科下载页」，零遥测、不自动下载或静默安装。
+安装程序沿用 Haoke.1 的安装身份。默认数据目录为 `%APPDATA%/Dolphin Emulator Haoke`。升级仍使用原配置，卸载保留存档。主程序和安装器均有时间戳，项目自签证书可能被 Windows 标为未知发布者。请核对文件哈希。此构建关闭上游使用统计及自动更新，浩科客户端校验签名提示，安装由用户确认。
 
-### 从源码构建指南（Windows x64）
+## English overview
 
-- **环境要求**：Visual Studio 2022（MSVC 14.44+）、Windows 11 SDK、CMake 3.25+、Ninja、Inno Setup 6（打包安装器）；初始化上游子模块（含 `Externals/Qt`、`Externals/FFmpeg-bin`、`Externals/wil`、`Externals/zstd` 等）。
-- **配置与编译正式版**：
-  ```powershell
-  cmake -S . -B build-win-formal -G Ninja `
-    -DCMAKE_BUILD_TYPE=Release `
-    -DENABLE_TESTS=OFF -DENABLE_NOGUI=OFF -DENABLE_CLI_TOOL=OFF `
-    -DHAOKE_WIN_STAGE_FORMAL=ON
-  cmake --build build-win-formal --target haoke-update-tests dolphin-emu --parallel
-  ```
-- **运行更新安全测试**：
-  ```powershell
-  build-win-formal\Binaries\haoke-update-tests.exe <path-to-server-v2.json> --live
-  ```
-- **构建正式安装器**：准备实体部署目录（不含 `portable.txt`），使用 Inno Setup 6 编译 `Installer/DolphinHaokeSetup.iss`。
+Haoke.2 separates quick slot 10 from automatic exit states. New previews are captured from the game renderer. Existing thumbnails are preserved. ZIP restores support conflict previews, category selection, cancellation and recovery. Inspect raw controller input from the Wii presets menu and return to the original speed when fast-forward ends. The game window shows the Haoke version and renderer. Existing bilingual library search, themes, cheats and input presets remain available.
 
-### 验证记录与已知边界
+Settings and saves live in a dedicated user folder. Upgrading and uninstalling preserve that folder. The application and installer are timestamped with the same self-signed identity as Haoke.1. Windows may show an unknown publisher. Upstream telemetry and automatic updates are disabled. Signed Haoke update notices require a user-initiated installation.
 
-- **自动化测试（`AUTO TESTED`）**：`haoke-update-tests.exe` **33/33 全部通过**（覆盖官方服务器 `server-v2.json` Windows `none`/`published`/`withdrawn` Ed25519 exact-byte 互通夹具、篡改/错证书/跨产品/跨通道/过期/回滚/同 revision 篡改拒绝、防抖/忽略/稍后策略，以及真实 WinHTTP 直连线上 feed 验签）。
-- **实机安装与运行验收（`DEVICE TESTED`）**：在 Windows 11 x64 实机验证最终签名 `Setup.exe`：自定义目录静默安装、桌面快捷方式与系统卸载入口注册、正式版冷启动（标题 `海豚模拟器 2609b-Haoke.1`，零崩溃，配置隔离落入 `%APPDATA%/Dolphin Emulator Haoke/`，未触碰官方原版目录）、同身份覆盖升级 100% 保留合成数据、系统卸载入口干净移除程序且保留用户数据。
-- **未验证边界**：未在本机放入商业 GameCube/Wii ROM 与外接物理手柄，实际 3D 游戏中各后端画质切换、6 槽存档缩略图实景截取与《超级马力欧银河》实机体感旋转手感需配合合法自备游戏文件体验。
+## 双端迁移 / Save transfer
 
-### 许可证与致谢
+退出游戏后，通过「精简备份」或「备份」导出 ZIP。在目标设备先核对来源、冲突和跳过项。默认保留同名文件。按需勾选快捷档和退出档，旧包没有来源时手动选择导出平台。旧版 Windows 的第 10 槽按快捷档处理。即时档受核心、游戏版本和设置影响，迁移前请先在游戏内正常保存。
 
-- 主体代码遵循 **GNU General Public License v2.0 or later（`GPL-2.0-or-later`）**（合并分发兼容 `GPL-3.0`，见 `COPYING` 与 `LICENSES/`）。
-- 内嵌商免可变字重字体 **Noto Sans SC** 遵循 **SIL OFL 1.1**（见 `LICENSES/NotoSansSC-OFL.txt`）。
-- 版权归属 Dolphin Emulator Project 全体贡献者与 Haoke Tools 社区构建者。本软件不内置任何游戏 ROM 或版权密钥，请仅运行您合法拥有的游戏备份。
+| 进度 / State | Android | Windows |
+| --- | --- | --- |
+| 手动 1–6 / Manual | `.s00`–`.s05` | `.s01`–`.s06` |
+| 快捷 10 / Quick | `.s09` | `.s10` |
+| 退出自动保存 / Exit | `.haoke_auto.sav` | `.haoke_auto.sav` |
 
----
+Exit the game before exporting the compact ZIP. Review conflicts on the destination and select the quick and exit states explicitly. Set the source platform for older archives. Use in-game saves as the primary transfer method. Savestates can depend on the game, core revision and settings.
 
-## English Overview
+## 从源码构建 / Build from source
 
-This repository publishes the complete corresponding **GPL-2.0-or-later** source code for **Dolphin Emulator Windows x64 Haoke Optimized Edition `2609b-Haoke.1`**, built on upstream [Dolphin Emulator](https://github.com/dolphin-emu/dolphin) `2609b` (`3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3`).
+在 VS 2022 x64 原生工具命令环境运行 PowerShell。构建使用 MSVC 14.44、Windows SDK、CMake 3.31.6、Ninja、Qt 6.8.3 和 Inno Setup 6。仓库记录 34 个上游子模块版本，请使用 Git 递归检出。GitHub 自动源码压缩包只含主仓库。
 
-- **Public Download Page**: [Haoke Tools · Dolphin Emulator](https://www.haoke.org/software/bb2c161d7f24a99c)
-- **Formal Installer**: `海豚模拟器_2609b-Haoke.1_Windows_x64_Setup.exe` (`27,905,096` bytes / `26.61 MB`, SHA-256 `581f9c12a7f3a05101b2c3b38804fa40cabf303991ec68405141cadb1fa0938c`, Inno Setup 6, Windows 10 1903+ x64)
-- **Inner Signed Binary**: `Dolphin.exe` (`22,811,808` bytes, SHA-256 `553a66d2e5cbe318d49e54e077f77bbf162b625c1032a32d1f1aa7898b9b17a9`)
-- **Authenticode Identity**: `CN=Haoke Tools (Dolphin Emulator Optimized)`, SHA-256 timestamped, certificate DER SHA-256 `e18d24158661fce7b2dab6ec2d5c267e73dd08d3734ad01d8463420ca2a190fb`
-- **Highlights**: Primary-language-only zh/en UI & localized title, bundled commercial-free Noto Sans SC (SIL OFL 1.1), Scheme C 2.5D Light/Dark console shelf UI, 6-slot visual savestate wall with exit auto-save, one-click Wii control presets (Sideways/Upright/Nunchuk/Classic) + recommended KB/mouse defaults, native 200Hz Wii/Nunchuk shake engine with global keyboard/gamepad hotkey (`R` by default), compact ZIP backup/restore compatible with Android Haoke Edition, Chinese cheats importer (UTF-8/GB18030/GBK), isolated `%APPDATA%/Dolphin Emulator Haoke` user data, and native WinHTTP + Ed25519 signed v2 update notifications (`33/33` automated security & interop tests passing, plus verified install/launch/upgrade/uninstall acceptance).
+Run PowerShell with the x64 Visual Studio environment initialized. Use a short ASCII path. Check out the pinned submodules, including the Qt toolchain. See [the submodule list](.gitmodules) and [upstream dependency licenses](Externals/licenses.md).
+
+```powershell
+git clone --branch 2609b-Haoke.2 --recurse-submodules https://github.com/zh1414319052-lgtm/dolphin-windows-haoke.git
+Set-Location dolphin-windows-haoke
+$env:PATH = "$PWD/Externals/Qt/Qt6.8.3/x64/bin" + [IO.Path]::PathSeparator + $env:PATH
+cmake -S . -B build-win -G Ninja `
+  -DCMAKE_BUILD_TYPE=Release -DHAOKE_WIN_STAGE_FORMAL=ON `
+  -DENABLE_AUTOUPDATE=OFF -DENABLE_ANALYTICS=OFF `
+  -DENABLE_TESTS=OFF -DENABLE_CLI_TOOL=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+cmake --build build-win --target dolphin-emu haoke-transfer-tests haoke-update-tests --parallel 3
+& ./build-win/Binaries/haoke-transfer-tests.exe
+& ./build-win/Binaries/haoke-update-tests.exe
+```
+
+### 组装安装器 / Installer staging
+
+构建后把可分发文件放入全新的 `stage`，仅放主程序、Qt 依赖和插件、数据、许可、语言目录及获许可的 VC++ x64 运行库。Inno Setup 需有中文简体语言文件。请在打包前签名主程序，打包后再签名安装器。自行构建的程序请使用自己的签名身份。
+
+Use an empty staging directory. The following recipe uses the redistributables from the installed Visual Studio toolchain. Exclude `portable.txt`, unit test executables and user profiles. Sign your own main executable before compiling the installer, then sign the resulting Setup executable separately if distributing a signed build.
+
+```powershell
+$bin = Join-Path $PWD 'build-win/Binaries'
+$stage = Join-Path $PWD 'stage'
+$out = Join-Path $PWD 'packages'
+New-Item -ItemType Directory -Path $stage, $out -ErrorAction Stop
+foreach ($name in 'Dolphin.exe','COPYING','qt.conf','Qt6Core.dll','Qt6Gui.dll','Qt6Svg.dll','Qt6Widgets.dll','QtPlugins','Licenses','Sys','Languages') {
+  Copy-Item -LiteralPath (Join-Path $bin $name) -Destination $stage -Recurse -ErrorAction Stop
+}
+$crt = Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC143.CRT'
+Get-ChildItem -LiteralPath $crt -Filter '*.dll' | Copy-Item -Destination $stage
+# Optional signing of stage/Dolphin.exe with your own identity.
+& ISCC.exe "/DStageDir=$stage" "/DOutputDir=$out" Installer/DolphinHaokeSetup.iss
+```
+
+## 验证范围 / Verification
+
+Windows 11 x64 实测中文安装向导、选择目录、开始菜单启动、Haoke.1 原位升级、配置和存档保留、Direct3D 11 自制程序读档与卸载。迁移测试通过 16 项，更新测试在附加离线样本下通过 31 项。未测试实体手柄、商业游戏兼容性和 Windows 10 设备。
+
+The installer, Start menu launch, in-place upgrade from Haoke.1, retained settings, homebrew state loading and uninstall were tested on Windows 11 x64. All 16 transfer checks passed. The 31 update checks included a separate offline signed-feed fixture. The standalone executable runs a smaller set without that optional file. Windows 10, physical controllers and commercial games were outside this run.
+
+For the Android ZIP interop test, set `HAOKE_INTEROP_TEST_EXE` to the absolute path of `haoke-transfer-tests.exe` before running the [Android Haoke.8 tests](https://github.com/zh1414319052-lgtm/dolphin-android-haoke/tree/2609b-Haoke.8). Qt is dynamically linked. Qt 6.8.3 source and notices are available via [the Qt archive](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/) and the Qt dependency pinned in this tree.
+
+## 来源与许可 / Attribution and licensing
+
+© 2003–2024+ Dolphin Team. Haoke modifications dated 2026-12-20. Based on [Dolphin 2609b](https://github.com/dolphin-emu/dolphin/commit/3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3). This independent community build is unaffiliated with Nintendo and the upstream release team. GameCube and Wii are trademarks of Nintendo.
+
+上游许可和各组件权利以 [COPYING](COPYING)、[LICENSES](LICENSES)、[第三方清单](Externals/licenses.md) 和各文件 SPDX 标记为准。主要源码遵循 [GPL-2.0-or-later](LICENSES/GPL-2.0-or-later.txt)，整个代码库与 GPLv3 兼容。Noto Sans SC 使用 [SIL OFL 1.1](LICENSES/NotoSansSC-OFL.txt)。软件按原样提供，无明示或默示担保。
+
+See [release metadata](docs/HAOKE_WINDOWS_RELEASE_INFO.json) and the files linked above for the upstream notice and individual licenses. Most original code is GPL-2.0-or-later. The aggregate is GPLv3-compatible. Provided as is, without warranty. Public update verification keys are included in the client. Private signing material remains external.

@@ -3,6 +3,10 @@
 
 #include "VideoCommon/Present.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
 #include "Common/ChunkFile.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
@@ -14,7 +18,10 @@
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 
 #include "Present.h"
+#include "VideoCommon/AbstractFramebuffer.h"
 #include "VideoCommon/AbstractGfx.h"
+#include "VideoCommon/AbstractStagingTexture.h"
+#include "VideoCommon/AbstractTexture.h"
 #include "VideoCommon/FrameDumper.h"
 #include "VideoCommon/FramebufferManager.h"
 #include "VideoCommon/OnScreenUI.h"
@@ -219,6 +226,15 @@ void Presenter::ViSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height,
 
     video_events.after_present_event.Trigger(present_info);
   }
+#ifdef ANDROID
+  else if (m_xfb_entry && (m_surface_changed.IsSet() || m_surface_resized.IsSet()))
+  {
+    // The Android Surface can be replaced while the guest is displaying a static XFB.
+    // BindBackbuffer consumes the pending change on the graphics thread. Repaint the
+    // existing image once without reporting or dumping another emulated frame.
+    Present(nullptr);
+  }
+#endif
 }
 
 void Presenter::ImmediateSwap(u32 xfb_addr, u32 fb_width, u32 fb_stride, u32 fb_height)
@@ -257,6 +273,45 @@ void Presenter::SetNextSwapEstimatedTime(u64 ticks, TimePoint host_time)
 {
   m_next_swap_estimated_ticks = ticks;
   m_next_swap_estimated_time = host_time;
+}
+
+// Called on the graphics thread. No desktop, compositor or UI pixels are part of the preview.
+std::vector<u8> Presenter::ReadStatePreview() const
+{
+  if (!g_gfx || !m_xfb_entry || !m_xfb_entry->texture || m_xfb_rect.GetWidth() <= 0 ||
+      m_xfb_rect.GetHeight() <= 0 || g_gfx->IsHeadless())
+    return {};
+
+  const float aspect = CalculateDrawAspectRatio(false);
+  const u32 height = STATE_PREVIEW_HEIGHT;
+  const u32 width = std::isfinite(aspect) ?
+                        static_cast<u32>(std::lround(std::clamp(aspect, 0.5f, 2.4f) * height)) :
+                        240;
+  const auto format = AbstractTextureFormat::RGBA8;
+  const auto type = AbstractTextureType::Texture_2DArray;
+  auto texture = g_gfx->CreateTexture(
+      TextureConfig(width, height, 1, 1, 1, format, AbstractTextureFlag_RenderTarget, type),
+      "Save state preview");
+  if (!texture)
+    return {};
+  auto framebuffer = g_gfx->CreateFramebuffer(texture.get(), nullptr);
+  auto readback = g_gfx->CreateStagingTexture(
+      StagingTextureType::Readback, TextureConfig(width, height, 1, 1, 1, format, 0, type));
+  if (!framebuffer || !readback)
+    return {};
+
+  g_gfx->ScaleTexture(framebuffer.get(), framebuffer->GetRect(), m_xfb_entry->texture.get(),
+                      m_xfb_rect);
+  readback->CopyFromTexture(texture.get(), texture->GetRect(), 0, 0, readback->GetRect());
+  readback->Flush();
+  if (!readback->Map())
+    return {};
+  const auto* pixels = reinterpret_cast<const u8*>(readback->GetMappedPointer());
+  std::vector<u8> rgba(width * height * 4);
+  for (u32 row = 0; row < height; ++row)
+    std::memcpy(rgba.data() + row * width * 4, pixels + row * readback->GetMappedStride(), width * 4);
+  readback->Unmap();
+  return rgba;
 }
 
 void Presenter::ProcessFrameDumping(u64 ticks) const

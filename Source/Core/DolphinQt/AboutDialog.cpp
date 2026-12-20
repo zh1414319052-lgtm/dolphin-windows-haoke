@@ -28,7 +28,9 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
 
   QString branch_str = QString::fromStdString(Common::GetScmBranchStr());
   const int commits_ahead = Common::GetScmCommitsAheadMaster();
-  if (commits_ahead > 0)
+  if (!HaokeWin::IS_QA_BUILD || branch_str.isEmpty() || branch_str == QStringLiteral("HEAD"))
+    branch_str = QStringLiteral("haoke-windows");
+  else if (commits_ahead > 0)
   {
     branch_str = tr("%1 (%2)").arg(
         branch_str,
@@ -80,10 +82,11 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
                    QString::fromUtf8(HaokeWin::HAOKE_VERSION_STR))
           .replace(QStringLiteral("%UPSTREAM_VERSION%"),
                    HaokeWin::Tr("上游版本：%1", "Upstream: %1")
-                       .arg(QString::fromUtf8(Common::GetScmDescStr().c_str())))
+                       .arg(QString::fromUtf8(HaokeWin::UPSTREAM_VERSION)))
           .replace(QStringLiteral("%BRANCH%"), tr("Branch: %1").arg(branch_str))
           .replace(QStringLiteral("%REVISION%"),
-                   tr("Revision: %1").arg(QString::fromUtf8(Common::GetScmRevGitStr().c_str())))
+                   HaokeWin::Tr("上游修订：%1", "Upstream revision: %1")
+                       .arg(QStringLiteral("3a5b3743b18d")))
           .replace(QStringLiteral("%QT_VERSION%"),
                    tr("Using Qt %1").arg(QStringLiteral(QT_VERSION_STR)))
 #ifdef HAVE_SDL3
@@ -116,12 +119,26 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
   auto* haoke_desc = new QLabel(
       HaokeWin::Tr(
           "基于 Dolphin 开源项目（GPL-2.0-or-later）的社区体验优化版本，并非 Dolphin 官方发行版。"
-          "内嵌商免字体 Noto Sans SC（SIL OFL 1.1），独立数据目录与官方版安全共存。",
+          "使用 Noto Sans SC 字体（SIL OFL 1.1）及独立数据目录。需 Windows 10 1903 或更高版本（x64）。检查更新后，请在下载页获取安装包。",
           "Community-enhanced build based on the open-source Dolphin project (GPL-2.0-or-later), "
           "not an official Dolphin release. Bundles commercial-free Noto Sans SC (SIL OFL 1.1) "
-          "and uses an isolated data directory to coexist safely with official Dolphin."),
+          "and uses an isolated data directory. Requires Windows 10 1903 or later (x64). Updates open the download page for the installer."),
       haoke_card);
   haoke_desc->setWordWrap(true);
+
+  // Keep the upstream credits and link the corresponding community source for this build.
+  const auto source_root =
+      QStringLiteral("https://github.com/zh1414319052-lgtm/dolphin-windows-haoke");
+  const auto source_ref = HaokeWin::IS_QA_BUILD ? QStringLiteral("haoke-windows") :
+                                                QString::fromUtf8(HaokeWin::HAOKE_VERSION_STR);
+  auto* source_links = new QLabel(
+      QStringLiteral("<a href='%1/tree/%2'>%3</a> · "
+                     "<a href='%1/blob/%2/LICENSES/GPL-2.0-or-later.txt'>GPL-2.0-or-later</a>")
+          .arg(source_root, source_ref, HaokeWin::Tr("浩科版源码", "Haoke source code")),
+      haoke_card);
+  source_links->setWordWrap(true);
+  source_links->setTextInteractionFlags(Qt::TextBrowserInteraction);
+  source_links->setOpenExternalLinks(true);
 
   auto* haoke_btn_row = new QHBoxLayout;
   auto* haoke_site_btn =
@@ -147,6 +164,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
   haoke_btn_row->addStretch(1);
 
   haoke_layout->addWidget(haoke_desc);
+  haoke_layout->addWidget(source_links);
   haoke_layout->addLayout(haoke_btn_row);
 
   QLabel* copyright = new QLabel(

@@ -16,6 +16,7 @@
 #include <windows.h>
 #endif
 
+#include "Common/Version.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
@@ -28,6 +29,7 @@
 #ifdef HAS_LIBMGBA
 #include "DolphinQt/GBAWidget.h"
 #endif
+#include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/QtUtils/QueueOnObject.h"
 #include "DolphinQt/Settings.h"
 
@@ -218,7 +220,15 @@ void Host_Message(HostMessageID id)
 
 void Host_UpdateTitle(const std::string& title)
 {
-  emit Host::GetInstance()->RequestTitle(QString::fromStdString(title));
+  // Only change the Qt caption. Keep the core revision used by savestates and NetPlay.
+  const std::string& prefix = Common::GetScmRevStr();
+  QString caption = QString::fromStdString(title);
+  if (!prefix.empty() && title.starts_with(prefix) &&
+      (title.size() == prefix.size() || title.compare(prefix.size(), 3, " | ") == 0))
+  {
+    caption = HaokeWin::GetMainWindowTitle() + QString::fromStdString(title.substr(prefix.size()));
+  }
+  emit Host::GetInstance()->RequestTitle(caption);
 }
 
 bool Host_RendererHasFocus()

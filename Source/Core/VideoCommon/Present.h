@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <tuple>
+#include <vector>
 
 class AbstractTexture;
 struct SurfaceInfo;
@@ -81,6 +82,10 @@ public:
                                    int fb_height);
 
   void ReleaseXFBContentLock();
+
+  // GPU thread only. RGBA8, tightly packed. Empty when the game has no presentable frame.
+  static constexpr u32 STATE_PREVIEW_HEIGHT = 180;
+  std::vector<u8> ReadStatePreview() const;
 
   // Draws the specified XFB buffer to the screen, performing any post-processing.
   // Assumes that the backbuffer has already been bound and cleared.

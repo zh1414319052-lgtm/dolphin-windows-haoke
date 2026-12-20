@@ -17,6 +17,178 @@
 #include "DolphinQt/Haoke/HaokeWindows.h"
 #include "DolphinQt/Settings.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <vector>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QGridLayout>
+#include <QLabel>
+#include <QProgressBar>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include "Core/Config/WiimoteSettings.h"
+#include "Core/Core.h"
+#include "Core/HW/GCPad.h"
+#include "Core/HW/SI/SI_Device.h"
+#include "Core/HW/Wiimote.h"
+#include "InputCommon/ControllerEmu/ControllerEmu.h"
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
+#include "InputCommon/InputConfig.h"
+
+namespace
+{
+int InputColumn(const std::string& name, bool desktop)
+{
+  const QString s = QString::fromStdString(name).toLower();
+  if (s.contains(QStringLiteral("gyro")) || s.contains(QStringLiteral("accel")) ||
+      s.contains(QStringLiteral("rotation")) || s.contains(QStringLiteral("tilt")) ||
+      s.contains(QStringLiteral("pitch")) || s.contains(QStringLiteral("yaw")) ||
+      s.startsWith(QStringLiteral("roll")) || s.contains(QStringLiteral(" roll")))
+    return 3;
+  if (s.contains(QStringLiteral("cursor")) || s.startsWith(QStringLiteral("ir ")) ||
+      s.startsWith(QStringLiteral("mouse ")) || s.startsWith(QStringLiteral("relative")) ||
+      (desktop && s.contains(QStringLiteral("axis"))))
+    return 2;
+  if (s.contains(QStringLiteral("axis")) || s.contains(QStringLiteral("stick")) ||
+      s.contains(QStringLiteral("trigger")) || s.contains(QStringLiteral("thumb")) ||
+      s.startsWith(QStringLiteral("slider")))
+    return 1;
+  return 0;
+}
+
+// Read raw device values. Evaluating user expressions here could toggle a latch or consume
+// a one-shot input. Sampling stops when focus leaves the diagnostics dialog.
+void TestControllers(QWidget* parent)
+{
+  using HaokeWin::Tr;
+  QDialog dlg(parent);
+  dlg.setWindowTitle(Tr("手柄输入测试", "Test Controller Inputs"));
+  dlg.setMinimumWidth(446);
+  auto* layout = new QVBoxLayout(&dlg);
+  layout->setContentsMargins(22, 20, 22, 18);
+  layout->setSpacing(12);
+  auto* port = new QComboBox(&dlg);
+  for (int n = 0; n != 8; ++n)
+    port->addItem((n < 4 ? Tr("Wii 遥控器 %1", "Wii Remote %1") :
+                           Tr("GameCube 手柄 %1", "GameCube pad %1")).arg(n % 4 + 1));
+  if (Core::IsRunning(Core::System::GetInstance()) && !Core::System::GetInstance().IsWii())
+    port->setCurrentIndex(4);
+  layout->addWidget(port);
+  auto* source = new QLabel(&dlg);
+  source->setTextFormat(Qt::PlainText);
+  source->setWordWrap(true);
+  layout->addWidget(source);
+  auto* grid = new QGridLayout();
+  const std::array labels{Tr("按键", "Buttons"), Tr("摇杆", "Sticks"), Tr("指针", "Pointer"),
+                          Tr("姿态", "Motion")};
+  std::array<QProgressBar*, 4> bars;
+  for (int i = 0; i < 4; ++i)
+  {
+    grid->addWidget(new QLabel(labels[i], &dlg), i, 0);
+    bars[i] = new QProgressBar(&dlg);
+    bars[i]->setRange(0, 100);
+    bars[i]->setFixedHeight(22);
+    grid->addWidget(bars[i], i, 1);
+  }
+  layout->addLayout(grid);
+  auto* hint = new QLabel(
+      Tr("先让手柄静止，再按键、推摇杆、移动指针或转动手柄。条形图显示默认输入设备相对静止时的变化。无信号时请检查连接模式和端口绑定。",
+         "Start at rest, then press buttons, move the sticks, point or tilt. Each bar shows a "
+         "change on the default input device. If there is no signal, check the device mode and port."),
+      &dlg);
+  hint->setWordWrap(true);
+  layout->addWidget(hint);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+  auto* zero = buttons->addButton(Tr("重新校准零点", "Reset baseline"), QDialogButtonBox::ResetRole);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+  layout->addWidget(buttons);
+
+  std::vector<std::pair<int, double>> baseline;
+  std::weak_ptr<ciface::Core::Device> previous;
+  int previous_port = -1;
+  QTimer timer;
+  auto poll = [&] {
+    if (!dlg.isActiveWindow())
+      return;
+    const int n = port->currentIndex();
+    const int index = n % 4;
+    auto* config = n < 4 ? Wiimote::GetConfig() : Pad::GetConfig();
+    ciface::Core::DeviceQualifier selected;
+    if (config && static_cast<size_t>(index) < config->GetControllerCount())
+    {
+      const auto lock = ControllerEmu::EmulatedController::GetStateLock();
+      if (const auto* controller = config->GetController(index))
+        selected = controller->GetDefaultDevice();
+    }
+    const auto dev = g_controller_interface.FindDevice(selected);
+    const bool changed = n != previous_port || dev != previous.lock();
+    previous_port = n;
+    previous = dev;
+    if (changed)
+      baseline.clear();
+    QString type;
+    bool mapped = false;
+    if (n < 4)
+    {
+      const auto mode = Config::Get(Config::GetInfoForWiimoteSource(index));
+      mapped = mode == WiimoteSource::Emulated;
+      type = mode == WiimoteSource::Emulated ? Tr("模拟遥控器", "Emulated remote") :
+             mode == WiimoteSource::Real ? Tr("真实遥控器", "Real remote") :
+                                            Tr("端口已关闭", "Port disabled");
+    }
+    else
+    {
+      const auto mode = Config::Get(Config::GetInfoForSIDevice(index));
+      mapped = mode == SerialInterface::SIDEVICE_GC_CONTROLLER;
+      type = mode == SerialInterface::SIDEVICE_NONE ? Tr("端口已关闭", "Port disabled") :
+             mode == SerialInterface::SIDEVICE_GC_CONTROLLER ? Tr("标准手柄", "Standard controller") :
+                 Tr("其他 GC 设备", "Other GC device");
+    }
+    const auto id = QString::fromStdString(selected.ToString());
+    source->setText(QStringLiteral("%1  ·  %2\n%3")
+                        .arg(type, !mapped ? Tr("未使用模拟输入", "Emulated input inactive") :
+                              dev ? Tr("已连接", "Connected") : Tr("无默认输入", "Unavailable"),
+                             id.isEmpty() ? Tr("尚未选择默认设备", "No default device") : id));
+    std::array<int, 4> values{};
+    std::array<bool, 4> present{};
+    if (dev && mapped)
+    {
+      if (!Core::IsRunning(Core::System::GetInstance()))
+        g_controller_interface.UpdateInput();
+      const auto& inputs = dev->Inputs();
+      if (inputs.size() != baseline.size())
+      {
+        baseline.clear();
+        const bool desktop = id.contains(QStringLiteral("Keyboard Mouse"), Qt::CaseInsensitive);
+        for (auto* input : inputs)
+          baseline.emplace_back(InputColumn(input->GetName(), desktop), input->GetState());
+      }
+      for (size_t i = 0; i < baseline.size(); ++i)
+      {
+        const auto [group, rest] = baseline[i];
+        present[group] = true;
+        const double delta = std::abs(inputs[i]->GetState() - rest);
+        if (std::isfinite(delta))
+          values[group] = std::max(values[group], static_cast<int>(std::min(1.0, delta) * 100));
+      }
+    }
+    for (int i = 0; i < 4; ++i)
+    {
+      bars[i]->setValue(values[i]);
+      bars[i]->setFormat(present[i] ? QStringLiteral("%p%") : Tr("无此输入", "Unavailable"));
+    }
+  };
+  QObject::connect(zero, &QPushButton::clicked, &dlg, [&] { baseline.clear(); });
+  QObject::connect(&timer, &QTimer::timeout, &dlg, poll);
+  timer.start(60);
+  dlg.exec();
+}
+}  // namespace
+
 HaokeQuickBar::HaokeQuickBar(QWidget* parent) : QToolBar(parent)
 {
   setObjectName(QStringLiteral("haoke_quick_toolbar"));
@@ -44,7 +216,7 @@ HaokeQuickBar::HaokeQuickBar(QWidget* parent) : QToolBar(parent)
   addSeparator();
 
   m_btn_ff = MakeBtn(HaokeWin::Tr("⚡ 2x", "⚡ 2x"), true);
-  m_btn_ff->setToolTip(HaokeWin::Tr("一键开启/关闭加速快进", "Toggle fast-forward speed"));
+  m_btn_ff->setToolTip(HaokeWin::Tr("快进 / 加速 / 倍速，关闭后恢复原速", "Toggle fast-forward speed"));
   connect(m_btn_ff, &QPushButton::clicked, this, [this](bool checked) {
     m_ff_active = checked;
     m_btn_ff->setProperty("haokeRole", checked ? QStringLiteral("cyanActive") : QStringLiteral("pill"));
@@ -176,6 +348,9 @@ void HaokeQuickBar::RebuildWiiPresetMenu()
                 .arg(shake_key);
   QAction* bind_shake = m_wii_preset_menu->addAction(hotkey_label);
   connect(bind_shake, &QAction::triggered, this, &HaokeQuickBar::ConfigureHotkeysClicked);
+
+  auto* probe = m_wii_preset_menu->addAction(HaokeWin::Tr("手柄输入测试…", "Test Controller Inputs…"));
+  connect(probe, &QAction::triggered, this, [this] { TestControllers(this); });
 
   QAction* open_ctrl = m_wii_preset_menu->addAction(
       HaokeWin::Tr("🎛️ 打开详细控制器设置...", "🎛️ Open Full Controller Settings..."));

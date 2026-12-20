@@ -856,7 +856,7 @@ QString GetCustomCoverPath(const QString& game_id)
 bool HasCustomCover(const QString& game_id)
 {
   const QString path = GetCustomCoverPath(game_id);
-  return !path.isEmpty() && QFileInfo::exists(path);
+  return !path.isEmpty() && QFileInfo(path).isFile() && QFileInfo(path).size() > 0;
 }
 
 bool SaveCustomCover(const QString& game_id, const QString& source_image_path)
@@ -891,16 +891,21 @@ QString GetSaveStateThumbsDir()
 QString GetSaveStateThumbPath(const QString& game_id, int slot)
 {
   const QString id = SanitizeId(game_id);
-  if (id.isEmpty() || slot < 1 || slot > 10)
+  if (id.isEmpty() || slot < EXIT_SLOT || slot > 10)
     return {};
+  if (slot == EXIT_SLOT)
+    return GetSaveStateThumbsDir() + QStringLiteral("/%1.auto.png").arg(id);
   return GetSaveStateThumbsDir() + QStringLiteral("/%1.s%2.png").arg(id).arg(slot, 2, 10, QLatin1Char('0'));
 }
 
 QString GetSaveStateSlotPath(const QString& game_id, int slot)
 {
   const QString id = SanitizeId(game_id);
-  if (id.isEmpty() || slot < 1 || slot > 10)
+  if (id.isEmpty() || slot < EXIT_SLOT || slot > 10)
     return {};
+  if (slot == EXIT_SLOT)
+    return QString::fromStdString(File::GetUserPath(D_STATESAVES_IDX)) +
+           QStringLiteral("%1.haoke_auto.sav").arg(id);
   return QString::fromStdString(File::GetUserPath(D_STATESAVES_IDX)) +
          QStringLiteral("%1.s%2").arg(id).arg(slot, 2, 10, QLatin1Char('0'));
 }
@@ -908,7 +913,17 @@ QString GetSaveStateSlotPath(const QString& game_id, int slot)
 bool HasSaveStateSlot(const QString& game_id, int slot)
 {
   const QString path = GetSaveStateSlotPath(game_id, slot);
-  return !path.isEmpty() && QFileInfo::exists(path);
+  return !path.isEmpty() && QFileInfo(path).isFile() && QFileInfo(path).size() > 0;
+}
+
+int GetResumeSlot(const QString& game_id)
+{
+  // Preserve the old quick-slot fallback. Never infer that a legacy slot 10
+  // was created by an automatic save.
+  if (HasSaveStateSlot(game_id, EXIT_SLOT))
+    return EXIT_SLOT;
+  const int quick = GetQuickStateSlot();
+  return HasSaveStateSlot(game_id, quick) ? quick : -1;
 }
 
 bool IsAutoSaveOnExitEnabled()
@@ -1266,7 +1281,7 @@ bool ApplyWiiPreset(WiiControlPreset preset, bool reset_kb_mouse_defaults)
   wii_config->SaveConfig();
   Wiimote::LoadConfig();
   EnsureWiiShakeOverrideInstalled(true);
-  return true;
+  return GetCurrentWiiPreset() == preset;
 }
 
 }  // namespace HaokeWin

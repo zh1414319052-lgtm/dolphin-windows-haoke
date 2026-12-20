@@ -32,6 +32,10 @@
 #include "Core/System.h"
 
 #include "DolphinQt/Haoke/HaokeWindows.h"
+#include "DolphinQt/Haoke/HaokeTransfer.h"
+#include "Common/FileUtil.h"
+#include <QLocale>
+#include <QMessageBox>
 #include "DolphinQt/Host.h"
 #include "DolphinQt/MainWindow.h"
 #include "DolphinQt/QtUtils/AnalyticsPrompt.h"
@@ -193,6 +197,14 @@ int main(int argc, char* argv[])
 #endif
 
   UICommon::SetUserDirectory(static_cast<const char*>(options.get("user")));
+  if (!HaokeTransfer::Recover(QString::fromStdString(File::GetUserPath(D_USER_IDX))))
+  {
+    HaokeWin::SetResolvedChineseUI(HaokeWin::ResolveIsChinesePrimaryLanguage(QLocale::system().uiLanguages()));
+    QMessageBox::critical(nullptr, HaokeWin::GetAppDisplayName(),
+        HaokeWin::Tr("存档迁移尚未完成。请关闭占用文件的程序，检查可用空间后再启动。",
+                     "Save migration is pending. Release file locks, check free space and restart."));
+    return 1;
+  }
   UICommon::CreateDirectories();
   UICommon::Init();
   Resources::Init();

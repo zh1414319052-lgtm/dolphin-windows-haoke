@@ -420,15 +420,21 @@ static void CompressAndDumpState(Core::System& system, const CompressAndDumpStat
   else
     f.WriteBytes(buffer.data(), buffer.size());
 
-  if (!f.IsGood())
+  const bool write_ok = f.IsGood();
+  if (!f.Close() || !write_ok)
+  {
+    File::Delete(temp_filename);
     Core::DisplayMessage("Failed to write state file", 2000);
+    return;
+  }
 
   const std::string last_state_filename = File::GetUserPath(D_STATESAVES_IDX) + "lastState.sav";
   const std::string last_state_dtmname = last_state_filename + ".dtm";
   const std::string dtmname = filename + ".dtm";
 
   // Backup existing state (overwriting an existing backup, if any).
-  if (File::Exists(filename))
+  const bool replacing = File::Exists(filename);
+  if (replacing)
   {
     if (File::Exists(last_state_filename))
       File::Delete((last_state_filename));
@@ -438,6 +444,8 @@ static void CompressAndDumpState(Core::System& system, const CompressAndDumpStat
     if (!File::Rename(filename, last_state_filename))
     {
       Core::DisplayMessage("Failed to move previous state to state undo backup", 1000);
+      File::Delete(temp_filename);
+      return;
     }
     else if (File::Exists(dtmname))
     {
@@ -446,24 +454,26 @@ static void CompressAndDumpState(Core::System& system, const CompressAndDumpStat
     }
   }
 
-  auto& movie = system.GetMovie();
-  if ((movie.IsMovieActive()) && !movie.IsJustStartingRecordingInputFromSaveState())
-    movie.SaveRecording(dtmname);
-  else if (!movie.IsMovieActive())
-    File::Delete(dtmname);
-
-  // Move written state to final location.
-  // TODO: This should also be atomic. This is possible on all systems, but needs a special
-  // implementation of IOFile on Windows.
-  if (!f.Close())
-    Core::DisplayMessage("Failed to close state file", 2000);
-
+  // Publish only a closed, completely written file. Undo the displacement
+  // of the previous state if publishing fails.
   if (!File::Rename(temp_filename, filename))
   {
+    if (replacing)
+    {
+      File::Rename(last_state_filename, filename);
+      if (File::Exists(last_state_dtmname))
+        File::Rename(last_state_dtmname, dtmname);
+    }
+    File::Delete(temp_filename);
     Core::DisplayMessage("Failed to rename state file", 2000);
   }
   else
   {
+    auto& movie = system.GetMovie();
+    if (movie.IsMovieActive() && !movie.IsJustStartingRecordingInputFromSaveState())
+      movie.SaveRecording(dtmname);
+    else if (!movie.IsMovieActive())
+      File::Delete(dtmname);
     const std::filesystem::path temp_path(StringToPath(filename));
     Core::DisplayMessage(fmt::format("Saved State to {}", PathToString(temp_path.filename())),
                          2000);
@@ -623,12 +633,18 @@ std::string GetInfoStringOfSlot(u32 slot, bool translate)
   return SystemTimeAsDoubleToString(header.legacy_header.time);
 }
 
+void WaitForPendingSaves()
+{
+  std::lock_guard lk{s_state_saves_in_progress};
+}
+
 u64 GetUnixTimeOfSlot(u32 slot)
 {
   std::lock_guard lk{s_state_saves_in_progress};
 
+  const std::string filename = MakeStateFilename(slot);
   State::StateHeader header;
-  if (!ReadHeader(MakeStateFilename(slot), header))
+  if (!File::Exists(filename) || !ReadHeader(filename, header))
     return 0;
 
   constexpr u64 MS_PER_SEC = 1000;

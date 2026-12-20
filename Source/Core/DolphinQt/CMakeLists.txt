@@ -37,6 +37,8 @@ set_property(TARGET Qt6::Core PROPERTY INTERFACE_COMPILE_FEATURES "")
 add_executable(dolphin-emu
   AboutDialog.cpp
   AboutDialog.h
+  Haoke/HaokeTransfer.cpp
+  Haoke/HaokeTransfer.h
   Haoke/HaokeBackupDialog.cpp
   Haoke/HaokeBackupDialog.h
   Haoke/HaokeCheatImportDialog.cpp
@@ -792,6 +794,16 @@ if(HAOKE_WIN_STAGE_FORMAL)
 endif()
 
 if(WIN32)
+  add_executable(haoke-transfer-tests EXCLUDE_FROM_ALL
+    Haoke/HaokeTransferTests.cpp
+    Haoke/HaokeTransfer.cpp
+    Haoke/HaokeTransfer.h
+  )
+  target_include_directories(haoke-transfer-tests PRIVATE ${CMAKE_SOURCE_DIR}/Source/Core)
+  target_link_libraries(haoke-transfer-tests PRIVATE Qt6::Core Qt6::Gui MINIZIP::minizip-ng)
+  set_target_properties(haoke-transfer-tests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+  )
   add_executable(haoke-update-tests EXCLUDE_FROM_ALL
     Haoke/HaokeUpdateTests.cpp
     Haoke/HaokeUpdateVerifier.cpp

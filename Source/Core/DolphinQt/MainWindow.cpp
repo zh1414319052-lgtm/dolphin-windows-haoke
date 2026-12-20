@@ -10,10 +10,12 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QIcon>
 #include <QMimeData>
-#include <QScreen>
+#include <QSaveFile>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyleHints>
@@ -145,6 +147,8 @@
 
 #include "UICommon/UICommon.h"
 
+#include "VideoCommon/AsyncRequests.h"
+#include "VideoCommon/Present.h"
 #include "VideoCommon/NetPlayChatUI.h"
 #include "VideoCommon/OnScreenDisplay.h"
 
@@ -460,7 +464,7 @@ void MainWindow::InitCoreCallbacks()
       if (m_haoke_ff_enabled)
       {
         m_haoke_ff_enabled = false;
-        Config::SetCurrent(Config::MAIN_EMULATION_SPEED, 1.0f);
+        m_haoke_prior_speed.reset();  // Core teardown drops the CurrentRun layer.
       }
       HaokeWin::SetWiiShakeActive(false);
       OnStopComplete();
@@ -1062,6 +1066,64 @@ void MainWindow::OnStopComplete()
   }
 }
 
+namespace
+{
+bool AllowHaokeState(QWidget* parent)
+{
+  using HaokeWin::Tr;
+  QString reason;
+  if (!Config::Get(Config::MAIN_ENABLE_SAVESTATES))
+    reason = Tr("即时存档已关闭，请先在设置中启用。", "Enable save states in Settings first.");
+  else if (NetPlay::IsNetPlayRunning() || AchievementManager::GetInstance().IsHardcoreModeActive())
+    reason = Tr("联机或硬核成就模式下不能使用即时存档。",
+                "Save states are unavailable during NetPlay or Hardcore mode.");
+  if (reason.isEmpty())
+    return true;
+  ModalMessageBox::information(parent, Tr("即时存档不可用", "Save States Unavailable"), reason);
+  return false;
+}
+
+bool ConfirmHaokeQuickState(QWidget* parent, const QString& id, int slot, bool save)
+{
+  using HaokeWin::Tr;
+  if (!HaokeWin::HasSaveStateSlot(id, slot))
+    return save;
+  ModalMessageBox msg(parent);
+  msg.setWindowTitle(Tr("快捷槽位 %1", "Quick Slot %1").arg(slot));
+  msg.setText(save ? Tr("覆盖这个槽位的进度？", "Overwrite this save?") :
+                     Tr("读取后将丢失当前未保存的进度，继续吗？",
+                        "Loading will replace unsaved progress. Continue?"));
+  msg.setInformativeText(QFileInfo(HaokeWin::GetSaveStateSlotPath(id, slot)).lastModified()
+                             .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+  const QPixmap shot(HaokeWin::GetSaveStateThumbPath(id, slot));
+  if (!shot.isNull())
+    msg.setIconPixmap(shot.scaled(192, 108, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  msg.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+  msg.setDefaultButton(QMessageBox::No);
+  return msg.exec() == QMessageBox::Yes;
+}
+
+// Saving is asynchronous. Wait for replacement before associating a new preview with a slot.
+bool WriteHaokeState(Core::System& system, int slot)
+{
+  if (!Core::IsRunning(system))
+    return false;
+  const auto id = QString::fromStdString(SConfig::GetInstance().GetGameID());
+  const auto path = HaokeWin::GetSaveStateSlotPath(id, slot);
+  if (path.isEmpty())
+    return false;
+  State::WaitForPendingSaves();
+  const auto before = QFileInfo(path).lastModified();
+  if (slot == HaokeWin::EXIT_SLOT)
+    State::SaveAs(system, path.toStdString());
+  else
+    State::Save(system, slot);
+  State::WaitForPendingSaves();
+  const QFileInfo after(path);
+  return after.isFile() && after.size() > 0 && after.lastModified() != before;
+}
+}  // namespace
+
 bool MainWindow::RequestStop()
 {
   if (Core::IsUninitialized(m_system))
@@ -1157,7 +1219,9 @@ bool MainWindow::RequestStop()
   }
 
   OnStopRecording();
-  // Haoke: auto-save progress to quick slot 10 before shutting down emulation (if enabled & allowed).
+  if (m_haoke_ff_enabled)
+    OnHaokeFastForwardToggled(false);
+  // Keep manual slot 10 intact. The desktop and Android exit filenames now match.
   if (!m_stop_requested && HaokeWin::IsAutoSaveOnExitEnabled() &&
       Config::Get(Config::MAIN_ENABLE_SAVESTATES) &&
       !AchievementManager::GetInstance().IsHardcoreModeActive() &&
@@ -1166,9 +1230,10 @@ bool MainWindow::RequestStop()
     const Core::State st = Core::GetState(m_system);
     if (st == Core::State::Running || st == Core::State::Paused)
     {
-      CaptureHaokeStateThumbnail(10);
-      State::Save(m_system, 10);
-      (void)State::GetUnixTimeOfSlot(10);
+      if (WriteHaokeState(m_system, HaokeWin::EXIT_SLOT))
+        CaptureHaokeStateThumbnail(HaokeWin::EXIT_SLOT);
+      else
+        statusBar()->showMessage(HaokeWin::Tr("退出存档未写入", "Exit state was not saved"), 5000);
     }
   }
   // TODO: Add Debugger shutdown
@@ -1681,7 +1746,7 @@ void MainWindow::StateLoadSlot()
 
 void MainWindow::StateSaveSlot()
 {
-  State::Save(m_system, m_state_slot);
+  StateSaveSlotAt(m_state_slot);
 }
 
 void MainWindow::StateLoadSlotAt(int slot)
@@ -1696,8 +1761,11 @@ void MainWindow::StateLoadLastSavedAt(int slot)
 
 void MainWindow::StateSaveSlotAt(int slot)
 {
-  CaptureHaokeStateThumbnail(slot);
-  State::Save(m_system, slot);
+  if (WriteHaokeState(m_system, slot))
+    CaptureHaokeStateThumbnail(slot);
+  else
+    statusBar()->showMessage(HaokeWin::Tr("存档未写入，请检查可用空间和路径。",
+                                         "Save failed. Check the path and free space."), 5000);
 }
 
 void MainWindow::StateLoadUndo()
@@ -2318,22 +2386,36 @@ void MainWindow::ShowRiivolutionBootWidget(const UICommon::GameFile& game)
 void MainWindow::CaptureHaokeStateThumbnail(int slot)
 {
   const QString game_id = QString::fromStdString(SConfig::GetInstance().GetGameID());
-  if (game_id.isEmpty() || !m_render_widget)
+  if (game_id.isEmpty() || !Core::IsRunning(m_system))
     return;
   const QString thumb_path = HaokeWin::GetSaveStateThumbPath(game_id, slot);
   if (thumb_path.isEmpty())
     return;
 
-  QPixmap shot;
-  if (QScreen* screen = m_render_widget->screen())
-    shot = screen->grabWindow(m_render_widget->winId());
-  if (shot.isNull())
-    shot = m_render_widget->grab();
-  if (!shot.isNull())
+  // Use Dolphin's graphics queue even while paused or occluded. A desktop grab can include
+  // whichever unrelated window covers the renderer. Never fall back to screen capture.
+  std::packaged_task<std::vector<u8>()> read([] {
+    return AsyncRequests::GetInstance()->PushBlockingEvent([] {
+      return g_presenter ? g_presenter->ReadStatePreview() : std::vector<u8>{};
+    });
+  });
+  auto image = read.get_future();
+  Core::RunOnCPUThread(m_system, [job = std::move(read)]() mutable { job(); });
+  if (image.wait_for(std::chrono::milliseconds(650)) == std::future_status::ready)
   {
-    shot.scaled(QSize(320, 180), Qt::KeepAspectRatio, Qt::SmoothTransformation)
-        .save(thumb_path, "PNG");
+    const auto pixels = image.get();
+    if (!pixels.empty())
+    {
+      constexpr int height = VideoCommon::Presenter::STATE_PREVIEW_HEIGHT;
+      const int width = static_cast<int>(pixels.size() / (4 * height));
+      const QImage frame(pixels.data(), width, height, width * 4, QImage::Format_RGBX8888);
+      QSaveFile thumb(thumb_path);
+      if (thumb.open(QIODevice::WriteOnly) && frame.save(&thumb, "PNG") && thumb.commit())
+        return;
+    }
   }
+  // A newer state must not be displayed or exported with an old cached image.
+  QFile::remove(thumb_path);
 }
 
 void MainWindow::ShowHaokeSaveStates(const UICommon::GameFile* explicit_game)
@@ -2384,20 +2466,21 @@ void MainWindow::ShowHaokeSaveStates(const UICommon::GameFile* explicit_game)
 
   HaokeSaveStatesDialog::Callbacks cbs;
   cbs.save_slot = [this, same_running_game](int slot) {
-    if (!same_running_game)
+    if (!same_running_game || !Core::IsRunning(m_system) || !AllowHaokeState(this))
       return;
-    if (!Config::Get(Config::MAIN_ENABLE_SAVESTATES))
-      Config::SetBaseOrCurrent(Config::MAIN_ENABLE_SAVESTATES, true);
-    CaptureHaokeStateThumbnail(slot);
-    State::Save(m_system, slot);
-    (void)State::GetUnixTimeOfSlot(slot);
+    StateSaveSlotAt(slot);
     if (m_haoke_console_bar)
       m_haoke_console_bar->UpdateResumeState();
   };
   cbs.load_slot = [this, same_running_game, game_id, game_path](int slot) {
+    if (!AllowHaokeState(this) || (same_running_game && !Core::IsRunning(m_system)))
+      return;
     if (same_running_game)
     {
-      State::Load(m_system, slot);
+      if (slot == HaokeWin::EXIT_SLOT)
+        State::LoadAs(m_system, HaokeWin::GetSaveStateSlotPath(game_id, slot).toStdString());
+      else
+        State::Load(m_system, slot);
     }
     else if (!game_path.isEmpty() && QFileInfo::exists(game_path))
     {
@@ -2469,22 +2552,21 @@ void MainWindow::ShowHaokeCheatImport(const UICommon::GameFile* explicit_game)
 
 void MainWindow::OnHaokeQuickSave()
 {
-  if (Core::IsUninitialized(m_system))
+  if (!Core::IsRunning(m_system) || !AllowHaokeState(this))
     return;
-  if (!Config::Get(Config::MAIN_ENABLE_SAVESTATES))
-    Config::SetBaseOrCurrent(Config::MAIN_ENABLE_SAVESTATES, true);
   const int slot = HaokeWin::GetQuickStateSlot();
-  CaptureHaokeStateThumbnail(slot);
-  State::Save(m_system, slot);
+  const QString game_id = QString::fromStdString(SConfig::GetInstance().GetGameID());
+  if (!ConfirmHaokeQuickState(this, game_id, slot, true) || !Core::IsRunning(m_system) ||
+      game_id != QString::fromStdString(SConfig::GetInstance().GetGameID()))
+    return;
+  StateSaveSlotAt(slot);
   if (m_haoke_console_bar)
     m_haoke_console_bar->UpdateResumeState();
-  statusBar()->showMessage(
-      HaokeWin::Tr("已快速存档到槽位 %1", "Quick saved to Slot %1").arg(slot), 3000);
 }
 
 void MainWindow::OnHaokeQuickLoad()
 {
-  if (Core::IsUninitialized(m_system))
+  if (!Core::IsRunning(m_system) || !AllowHaokeState(this))
     return;
   const int slot = HaokeWin::GetQuickStateSlot();
   const QString game_id = QString::fromStdString(SConfig::GetInstance().GetGameID());
@@ -2497,27 +2579,54 @@ void MainWindow::OnHaokeQuickLoad()
             .arg(slot));
     return;
   }
+  if (!ConfirmHaokeQuickState(this, game_id, slot, false) || !Core::IsRunning(m_system) ||
+      game_id != QString::fromStdString(SConfig::GetInstance().GetGameID()))
+    return;
   State::Load(m_system, slot);
   statusBar()->showMessage(
-      HaokeWin::Tr("已读取槽位 %1 存档", "Loaded quick save from Slot %1").arg(slot), 3000);
+      HaokeWin::Tr("已请求读取槽位 %1", "Requested load from Slot %1").arg(slot), 3000);
 }
 
 void MainWindow::OnHaokeFastForwardToggled(bool enabled)
 {
+  if (Core::IsUninitialized(m_system) || m_haoke_ff_enabled == enabled)
+    return;
+  const auto& key = Config::MAIN_EMULATION_SPEED;
   m_haoke_ff_enabled = enabled;
-  const float speed = enabled ? HaokeWin::GetFastForwardSpeed() : 1.0f;
-  Config::SetCurrent(Config::MAIN_EMULATION_SPEED, speed);
+  if (enabled)
+  {
+    m_haoke_prior_speed = Config::GetLayer(Config::LayerType::CurrentRun)->Get<float>(key.GetLocation());
+    m_haoke_applied_speed = HaokeWin::GetFastForwardSpeed();
+    Config::SetCurrent(key, m_haoke_applied_speed);
+  }
+  else
+  {
+    if (Config::Get(key) == m_haoke_applied_speed)
+    {
+      if (m_haoke_prior_speed)
+        Config::SetCurrent(key, *m_haoke_prior_speed);
+      else
+        Config::DeleteKey(Config::LayerType::CurrentRun, key);
+    }
+    m_haoke_prior_speed.reset();
+  }
+  const float speed = Config::Get(key);
+  const auto label = speed <= 0.0f ? QStringLiteral("MAX") : QString::number(speed, 'g', 3) + QStringLiteral("x");
   statusBar()->showMessage(
-      enabled ? HaokeWin::Tr("加速已开启（%1）", "Fast-forward ON (%1)")
-                    .arg(HaokeWin::FormatSpeedShort(speed))
-              : HaokeWin::Tr("已恢复原速（1x）", "Speed restored (1x)"),
-      2500);
+      (enabled ? HaokeWin::Tr("加速已开启（%1）", "Fast-forward on (%1)") :
+                 HaokeWin::Tr("已恢复原速（%1）", "Speed restored (%1)")).arg(label), 2500);
 }
 
 void MainWindow::OnHaokeFastForwardSpeedChanged(float speed)
 {
   if (m_haoke_ff_enabled && !Core::IsUninitialized(m_system))
+  {
+    if (Config::Get(Config::MAIN_EMULATION_SPEED) != m_haoke_applied_speed)
+      m_haoke_prior_speed = Config::GetLayer(Config::LayerType::CurrentRun)->Get<float>(
+          Config::MAIN_EMULATION_SPEED.GetLocation());
+    m_haoke_applied_speed = speed;
     Config::SetCurrent(Config::MAIN_EMULATION_SPEED, speed);
+  }
 }
 
 void MainWindow::OnHaokeCycleResolution()
@@ -2541,7 +2650,12 @@ void MainWindow::OnHaokeCycleResolution()
 void MainWindow::OnHaokeApplyWiiPreset(HaokeWin::WiiControlPreset preset, bool reset_kb_mouse)
 {
   if (!HaokeWin::ApplyWiiPreset(preset, reset_kb_mouse))
+  {
+    ModalMessageBox::warning(this, HaokeWin::Tr("Wii 手柄预设", "Wii control preset"),
+        HaokeWin::Tr("预设未生效。请检查 1 号遥控器和扩展手柄设置。",
+                     "Preset was not applied. Check Wii Remote 1 and its extension."));
     return;
+  }
 
   if (m_haoke_quick_bar)
     m_haoke_quick_bar->SyncVisualState();
@@ -2599,8 +2713,8 @@ void MainWindow::OnHaokeResumeLastGame()
     return;
   }
 
-  const int quick_slot = HaokeWin::GetQuickStateSlot();
-  if (!game_id.isEmpty() && HaokeWin::HasSaveStateSlot(game_id, quick_slot))
+  const int quick_slot = HaokeWin::GetResumeSlot(game_id);
+  if (!game_id.isEmpty() && quick_slot >= 0 && AllowHaokeState(this))
   {
     const QString state_path = HaokeWin::GetSaveStateSlotPath(game_id, quick_slot);
     StartGame(path, ScanForSecondDisc::Yes,

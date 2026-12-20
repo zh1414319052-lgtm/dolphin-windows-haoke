@@ -269,6 +269,8 @@ private:
   HaokeUpdate::HaokeUpdateController* m_haoke_update_controller = nullptr;
   MenuBar* m_menu_bar;
   bool m_haoke_ff_enabled = false;
+  std::optional<float> m_haoke_prior_speed;
+  float m_haoke_applied_speed = 1.0f;
   QString m_haoke_active_game_path;
   QString m_haoke_active_game_title;
   SearchBar* m_search_bar;

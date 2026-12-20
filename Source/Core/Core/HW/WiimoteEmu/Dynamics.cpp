@@ -108,9 +108,18 @@ void EmulateShake(PositionalState* state, ControllerEmu::Shake* const shake_grou
   ApproachPositionWithJerk(state, target_position, jerk, time_elapsed);
 }
 
-void EmulateTilt(RotationalState* state, ControllerEmu::Tilt* const tilt_group, float time_elapsed)
+void EmulateTilt(RotationalState* state, ControllerEmu::Tilt* const tilt_group, float time_elapsed,
+                 const ControllerEmu::InputOverrideFunction& override_func)
 {
-  const auto target = tilt_group->GetState();
+  auto target = tilt_group->GetState();
+  if (override_func)
+  {
+    const auto range = tilt_group->GetGateRadiusAtAngle(0.0);
+    if (auto x = override_func("Tilt", "X", target.x))
+      target.x = *x * range;
+    if (auto y = override_func("Tilt", "Y", target.y))
+      target.y = *y * range;
+  }
 
   // 180 degrees is currently the max tilt value.
   const ControlState roll = target.x * MathUtil::PI;
@@ -131,11 +140,19 @@ void EmulateTilt(RotationalState* state, ControllerEmu::Tilt* const tilt_group, 
   ApproachAngleWithAccel(state, target_angle, max_accel, time_elapsed);
 }
 
-void EmulateSwing(MotionState* state, ControllerEmu::Force* swing_group, float time_elapsed)
+void EmulateSwing(MotionState* state, ControllerEmu::Force* swing_group, float time_elapsed,
+                  const ControllerEmu::InputOverrideFunction& override_func)
 {
-  const auto input_state = swing_group->GetState();
+  auto input_state = swing_group->GetState();
   const float max_distance = swing_group->GetMaxDistance();
   const float max_angle = swing_group->GetTwistAngle();
+  if (override_func)
+  {
+    if (auto x = override_func("Swing", "X", input_state.x))
+      input_state.x = static_cast<float>(*x) * max_distance;
+    if (auto y = override_func("Swing", "Y", input_state.y))
+      input_state.y = static_cast<float>(*y) * max_distance;
+  }
 
   // Note: Y/Z swapped because X/Y axis to the swing_group is X/Z to the wiimote.
   // X is negated because Wiimote X+ is to the left.

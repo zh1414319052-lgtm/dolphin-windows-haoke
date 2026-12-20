@@ -53,6 +53,10 @@ private:
 
   QCheckBox* m_auto_save_check = nullptr;
   QComboBox* m_quick_slot_combo = nullptr;
+  bool ConfirmSlot(int slot, bool save);
+  QLabel* m_exit_preview = nullptr;
+  QLabel* m_exit_status = nullptr;
+  QPushButton* m_exit_load = nullptr;
   QLabel* m_slot10_status = nullptr;
   QPushButton* m_slot10_save = nullptr;
   QPushButton* m_slot10_load = nullptr;
